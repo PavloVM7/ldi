@@ -41,8 +41,20 @@ func (ps providers) addFunction(function any, parameterType reflect.Type) error 
 	return ps.addProvider(parameterType, newFunctionProvider(function, ps))
 }
 
-func (ps providers) addValue(value reflect.Value) error {
-	return ps.addProvider(value.Type(), newValueProvider(value))
+// addValue registers value under tp. tp normally equals value.Type(), but
+// ProvideAs registers a concrete value under an interface type.
+func (ps providers) addValue(tp reflect.Type, value reflect.Value) error {
+	return ps.addProvider(tp, newValueProvider(value))
+}
+
+// remove deletes the provider registered for tp. It returns
+// ErrProviderNotFound if ps has no provider for tp.
+func (ps providers) remove(tp reflect.Type) error {
+	if !ps.contains(tp) {
+		return fmt.Errorf("%w for type '%s'", ErrProviderNotFound, tp)
+	}
+	delete(ps, tp)
+	return nil
 }
 
 func (ps providers) addProvider(tp reflect.Type, prov *provider) error {

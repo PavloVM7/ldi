@@ -7,6 +7,7 @@ package ldi
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -622,6 +623,279 @@ func TestDi_provider_function_nil_error_result(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func TestProvideAs(t *testing.T) {
+	t.Run("binds value to interface type", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[ITest](di, &testStruct{strValue: "bound"}); err != nil {
+			t.Fatal(err)
+		}
+		err := di.Invoke(func(ts ITest) {
+			if ts.GetString() != "bound" {
+				t.Fatalf("expected 'bound', but got %q", ts.GetString())
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("coexists with concrete registration", func(t *testing.T) {
+		di := New().MustProvide(&testStruct{strValue: "concrete"})
+		if err := ProvideAs[ITest](di, &testStruct{strValue: "interface"}); err != nil {
+			t.Fatal(err)
+		}
+		err := di.Invoke(func(c *testStruct, ts ITest) {
+			if c.GetString() != "concrete" {
+				t.Fatalf("expected 'concrete', but got %q", c.GetString())
+			}
+			if ts.GetString() != "interface" {
+				t.Fatalf("expected 'interface', but got %q", ts.GetString())
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("duplicate interface provider", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[ITest](di, &testStruct{}); err != nil {
+			t.Fatal(err)
+		}
+		err := ProvideAs[ITest](di, &testStruct{})
+		if !errors.Is(err, ErrDuplicateProvider) {
+			t.Fatalf("expected ErrDuplicateProvider, got %v", err)
+		}
+		err = di.Provide(func() ITest { return &testStruct{} })
+		if !errors.Is(err, ErrDuplicateProvider) {
+			t.Fatalf("expected ErrDuplicateProvider, got %v", err)
+		}
+	})
+	t.Run("rejects non-interface type", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[string](di, "value"); err == nil {
+			t.Fatal("expected error for concrete type parameter")
+		}
+		if di.Len() != 0 {
+			t.Fatalf("expected 0 providers, but got %d", di.Len())
+		}
+	})
+	t.Run("rejects nil value", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[ITest](di, nil); err == nil {
+			t.Fatal("expected error for nil value")
+		}
+	})
+	t.Run("rejects error interface", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[error](di, errors.New("boom")); err == nil {
+			t.Fatal("expected error for error interface")
+		}
+	})
+	t.Run("nil container", func(t *testing.T) {
+		if err := ProvideAs[ITest](nil, &testStruct{}); err == nil {
+			t.Fatal("expected error for nil container")
+		}
+	})
+	t.Run("MustProvideAs", func(t *testing.T) {
+		di := New()
+		if got := MustProvideAs[ITest](di, &testStruct{strValue: "must"}); got != di {
+			t.Fatal("expected the same container to be returned")
+		}
+		got, err := Get[ITest](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GetString() != "must" {
+			t.Fatalf("expected 'must', but got %q", got.GetString())
+		}
+	})
+}
+
+func TestGet(t *testing.T) {
+	t.Run("value provider", func(t *testing.T) {
+		di := New().MustProvide("hello")
+		got, err := Get[string](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "hello" {
+			t.Fatalf("expected 'hello', but got %q", got)
+		}
+	})
+	t.Run("function provider is a lazy singleton", func(t *testing.T) {
+		calls := 0
+		di := New().MustProvide(func() string {
+			calls++
+			return "lazy"
+		})
+		for i := 0; i < 3; i++ {
+			got, err := Get[string](di)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != "lazy" {
+				t.Fatalf("expected 'lazy', but got %q", got)
+			}
+		}
+		if calls != 1 {
+			t.Fatalf("expected factory to run once, but ran %d times", calls)
+		}
+	})
+	t.Run("interface binding", func(t *testing.T) {
+		di := New()
+		if err := ProvideAs[ITest](di, &testStruct{strValue: "bound"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Get[ITest](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GetString() != "bound" {
+			t.Fatalf("expected 'bound', but got %q", got.GetString())
+		}
+	})
+	t.Run("nil interface value", func(t *testing.T) {
+		di := New().MustProvide(func() ITest { return nil })
+		got, err := Get[ITest](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != nil {
+			t.Fatalf("expected nil, but got %v", got)
+		}
+	})
+	t.Run("resolves through parent", func(t *testing.T) {
+		parent := New().MustProvide(42)
+		di := NewWithParent(parent)
+		got, err := Get[int](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != 42 {
+			t.Fatalf("expected 42, but got %d", got)
+		}
+	})
+	t.Run("missing provider", func(t *testing.T) {
+		if _, err := Get[string](New()); !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+	})
+	t.Run("nil container", func(t *testing.T) {
+		if _, err := Get[string](nil); err == nil {
+			t.Fatal("expected error for nil container")
+		}
+	})
+}
+
+func TestHas(t *testing.T) {
+	parent := New().MustProvide("parent-value")
+	di := NewWithParent(parent).MustProvide(42)
+	if !Has[string](di) {
+		t.Fatal("expected Has to find the parent provider")
+	}
+	if !Has[int](di) {
+		t.Fatal("expected Has to find the local provider")
+	}
+	if Has[bool](di) {
+		t.Fatal("expected Has to report false for an unregistered type")
+	}
+	if Has[string](nil) {
+		t.Fatal("expected Has to report false for a nil container")
+	}
+}
+
+func TestRemove(t *testing.T) {
+	parent := New().MustProvide(42)
+	di := NewWithParent(parent).MustProvide("local")
+
+	if err := Remove[string](di); err != nil {
+		t.Fatal(err)
+	}
+	if err := di.Invoke(func(s string) {}); !errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("expected ErrProviderNotFound after removal, got %v", err)
+	}
+	// Removal is local: the parent's provider must still resolve.
+	if got, err := Get[int](di); err != nil || got != 42 {
+		t.Fatalf("parent provider must survive the local removal: got %d, %v", got, err)
+	}
+	// The freed key can be re-registered locally.
+	if err := di.Provide("local again"); err != nil {
+		t.Fatalf("expected the type to be re-registrable, got %v", err)
+	}
+	if err := Remove[bool](di); !errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("expected ErrProviderNotFound for unknown type, got %v", err)
+	}
+	if err := Remove[string](nil); err == nil {
+		t.Fatal("expected error for nil container")
+	}
+}
+
+func TestDi_Len(t *testing.T) {
+	di := New().MustProvide(1).MustProvide("a")
+	if di.Len() != 2 {
+		t.Fatalf("expected 2 providers, but got %d", di.Len())
+	}
+	child := NewWithParent(di).MustProvide(true)
+	if child.Len() != 1 {
+		t.Fatalf("expected 1 local provider, but got %d", child.Len())
+	}
+	di.Clear()
+	if di.Len() != 0 {
+		t.Fatalf("expected 0 providers after Clear, but got %d", di.Len())
+	}
+}
+
+func TestDi_Invoke_reflect_value(t *testing.T) {
+	di := New().MustProvide("reflected")
+	var got string
+	fn := reflect.ValueOf(func(s string) { got = s })
+	if err := di.Invoke(fn); err != nil {
+		t.Fatal(err)
+	}
+	if got != "reflected" {
+		t.Fatalf("expected 'reflected', but got %q", got)
+	}
+}
+
+func TestDi_MustInvoke_panics_with_context(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected panic")
+		}
+		err, ok := r.(error)
+		if !ok {
+			t.Fatalf("expected an error panic value, got %T", r)
+		}
+		if !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound in panic, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "MustInvoke") {
+			t.Fatalf("expected panic to mention MustInvoke, got %v", err)
+		}
+	}()
+	New().MustInvoke(func(s string) {})
+}
+
+func TestDi_MustProvide_panics_with_context(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected panic")
+		}
+		err, ok := r.(error)
+		if !ok {
+			t.Fatalf("expected an error panic value, got %T", r)
+		}
+		if !errors.Is(err, ErrDuplicateProvider) {
+			t.Fatalf("expected ErrDuplicateProvider in panic, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "MustProvide") {
+			t.Fatalf("expected panic to mention MustProvide, got %v", err)
+		}
+	}()
+	New().MustProvide(1).MustProvide(2)
 }
 
 func arrayEquals[T comparable](t *testing.T, actual []T, expected []T) {

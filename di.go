@@ -2,7 +2,23 @@
 // Use of this source code is governed by the Apache License 2.0
 // license which can be found in the LICENSE file.
 
-// Package ldi implements lightweight dependency injection
+// Package ldi implements lightweight dependency injection.
+//
+// Values and factory functions are registered with Provide, or bound to an
+// interface type with ProvideAs, and resolved with Invoke. Single
+// dependencies can be pulled with Get; Has, Remove and Len inspect the
+// container.
+//
+// Function providers are lazy singletons: a factory runs at most once, on
+// the first resolution of any of its outputs, and its results are cached for
+// later resolutions.
+//
+// Dependencies are resolved through reflection, so wiring mistakes such as
+// unknown parameter types surface at Invoke or Get time rather than at
+// compile time. The package-level generics (ProvideAs, Get, Has, Remove)
+// recover part of that safety by tying resolution to static types.
+//
+// A Di is not safe for concurrent use.
 package ldi
 
 import (
@@ -17,6 +33,10 @@ var (
 	ErrProviderNotFound   = errors.New("provider not found")
 	ErrDuplicateProvider  = errors.New("provider already exists")
 )
+
+// errNilContainer is returned by the package-level helpers when no container
+// is given.
+var errNilContainer = errors.New("ldi: nil container")
 
 // New creates new Di
 func New() *Di {
@@ -40,17 +60,19 @@ type Di struct {
 	resolving map[reflect.Type]struct{}
 }
 
-// MustInvoke calls the provided functions if there is error it will panic
+// MustInvoke calls the provided functions and panics with context if any
+// of them fails.
 func (d *Di) MustInvoke(functions ...any) *Di {
 	if err := d.Invoke(functions...); err != nil {
-		panic(err)
+		panic(fmt.Errorf("ldi: MustInvoke: %w", err))
 	}
 	return d
 }
 
-// Invoke calls the provided functions.
-// A provider may call Invoke re-entrantly while it is being resolved;
-// resolution state is shared, so circular dependencies are still detected.
+// Invoke calls the provided functions. Each function is either a func
+// value or a reflect.Value wrapping a func. A provider may call Invoke
+// re-entrantly while it is being resolved; resolution state is shared, so
+// circular dependencies are still detected.
 func (d *Di) Invoke(functions ...any) error {
 	for _, function := range functions {
 		_, err := d.innerInvoke(function)
@@ -61,15 +83,21 @@ func (d *Di) Invoke(functions ...any) error {
 	return nil
 }
 
-// MustProvide adds a new provider for the provided value if there is error it will panic
+// MustProvide adds a new provider for the provided value and panics with
+// context if it fails.
 func (d *Di) MustProvide(provide any) *Di {
 	if err := d.Provide(provide); err != nil {
-		panic(err)
+		panic(fmt.Errorf("ldi: MustProvide: %w", err))
 	}
 	return d
 }
 
-// Provide adds a new provider for the provided value
+// Provide adds a new provider for the provided value or function.
+// Values are registered under their concrete dynamic type; use ProvideAs to
+// bind a value to an interface type. Function providers are lazy: the
+// function runs on the first resolution of any of its outputs and the
+// results are cached, so each function provider behaves as a per-container
+// singleton.
 func (d *Di) Provide(anything any) error {
 	val := reflect.ValueOf(anything)
 	if val.Kind() == reflect.Invalid {
@@ -82,6 +110,90 @@ func (d *Di) Provide(anything any) error {
 		return d.provideFunction(anything)
 	}
 	return d.provideValue(val)
+}
+
+// ProvideAs registers value as a provider for the interface type I, so that
+// it can be resolved by that interface with Invoke or Get. The compiler
+// guarantees that the dynamic type of value implements I. I must be an
+// interface type; use Provide for concrete types.
+func ProvideAs[I any](di *Di, value I) error {
+	if di == nil {
+		return errNilContainer
+	}
+	tp := reflect.TypeFor[I]()
+	if tp.Kind() != reflect.Interface {
+		return fmt.Errorf("can't use ProvideAs with non-interface type '%s'", tp)
+	}
+	v := reflect.ValueOf(value)
+	if !v.IsValid() {
+		return fmt.Errorf("can't provide nil value for interface '%s'", tp)
+	}
+	ok, err := di.canAddProvider(tp)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("couldn't provide value of type '%s'", tp)
+	}
+	return di.providers.addValue(tp, v)
+}
+
+// MustProvideAs registers value as a provider for the interface type I and
+// panics with context if it fails.
+func MustProvideAs[I any](di *Di, value I) *Di {
+	if err := ProvideAs[I](di, value); err != nil {
+		panic(fmt.Errorf("ldi: MustProvideAs: %w", err))
+	}
+	return di
+}
+
+// Get resolves the value registered for type T and returns it. The lookup
+// follows the parent chain; function providers are resolved and cached like
+// with Invoke.
+func Get[T any](di *Di) (T, error) {
+	var zero T
+	if di == nil {
+		return zero, errNilContainer
+	}
+	tp := reflect.TypeFor[T]()
+	v, err := di.provideParameter(di, tp, 0)
+	if err != nil {
+		return zero, err
+	}
+	if v.Kind() == reflect.Interface && v.IsNil() {
+		// A provider may legitimately resolve to a nil interface value.
+		return zero, nil
+	}
+	resolved, ok := v.Interface().(T)
+	if !ok {
+		return zero, fmt.Errorf("ldi: resolved value of type '%s' is not assignable to '%s'", v.Type(), tp)
+	}
+	return resolved, nil
+}
+
+// Has reports whether a provider for type T is registered in di or any of
+// its ancestors. It does not resolve anything.
+func Has[T any](di *Di) bool {
+	if di == nil {
+		return false
+	}
+	tp := reflect.TypeFor[T]()
+	for c := di; c != nil; c = c.parent {
+		if c.providers.contains(tp) {
+			return true
+		}
+	}
+	return false
+}
+
+// Remove deletes the provider registered for type T from di itself;
+// ancestors are not affected. It returns ErrProviderNotFound if di has no
+// provider for T.
+func Remove[T any](di *Di) error {
+	if di == nil {
+		return errNilContainer
+	}
+	return di.providers.remove(reflect.TypeFor[T]())
 }
 
 //revive:disable:cognitive-complexity
@@ -128,7 +240,7 @@ func (d *Di) provideValue(value reflect.Value) error {
 	if !ok {
 		return fmt.Errorf("couldn't provide value of type '%s'", valueType)
 	}
-	return d.providers.addValue(value)
+	return d.providers.addValue(valueType, value)
 }
 
 func (d *Di) innerInvoke(function any) ([]reflect.Value, error) {
@@ -174,6 +286,12 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 	defer delete(d.resolving, parameterType)
 
 	return prov.provide(di)
+}
+
+// Len returns the number of providers registered in di itself, excluding
+// those of ancestor containers.
+func (d *Di) Len() int {
+	return d.providers.Len()
 }
 
 // Clear removes all providers and resets the DI container state.
