@@ -8,7 +8,6 @@ package ldi
 import (
 	"fmt"
 	"reflect"
-	"sync"
 )
 
 // New creates new Di
@@ -29,7 +28,6 @@ func NewWithParent(parent *Di) *Di {
 type Di struct {
 	providers providers
 	parent    *Di
-	mu        sync.Mutex
 	// track in-flight provider resolutions to detect circular dependencies
 	resolving map[reflect.Type]struct{}
 }
@@ -92,9 +90,6 @@ func (d *Di) provideFunction(function any) error {
 	return nil
 }
 func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, parameterIndex int) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	ok, err := d.canAddProvider(parameterType)
 	if err != nil {
 		return err
@@ -106,9 +101,6 @@ func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, para
 }
 
 func (d *Di) provideValue(value reflect.Value) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	valueType := value.Type()
 	ok, err := d.canAddProvider(valueType)
 	if err != nil {
@@ -156,17 +148,12 @@ func (d *Di) provideParameterAndCheck(di *Di, parameterType reflect.Type, parame
 }
 
 func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex int) (reflect.Value, error) {
-	d.mu.Lock()
-
 	if _, resolving := d.resolving[parameterType]; resolving {
-		d.mu.Unlock()
 		return reflect.Value{}, fmt.Errorf("circular dependency detected for type '%s'", parameterType)
 	}
 
 	prov, ok := d.providers.getProvider(parameterType)
 	if !ok {
-		d.mu.Unlock()
-		// Unlock before calling parent to avoid deadlock
 		if d.parent != nil {
 			return d.parent.provideParameter(di, parameterType, parameterIndex)
 		}
@@ -175,22 +162,17 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 	}
 
 	d.resolving[parameterType] = struct{}{}
-	d.mu.Unlock()
 
 	result, err := prov.provide(di)
 
 	// Clean up resolution tracking (always clean up, even on error)
-	d.mu.Lock()
 	delete(d.resolving, parameterType)
-	d.mu.Unlock()
 
 	return result, err
 }
 
 // Clear removes all providers and resets the DI container state
 func (d *Di) Clear() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.clearProvidersResolving()
 }
 
@@ -202,17 +184,12 @@ func (d *Di) clearProvidersResolving() {
 // CleanupResolutionTracking removes all resolution tracking entries to prevent memory leaks.
 // This should be called after error scenarios where tracking might not be cleaned up.
 func (d *Di) CleanupResolutionTracking() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	// Clear all in-flight resolutions
 	d.resolving = make(map[reflect.Type]struct{})
 }
 
 // ClearAll removes all providers and resets the DI container state, including parent containers
 func (d *Di) ClearAll() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.parent != nil {
 		d.parent.ClearAll()
 	}

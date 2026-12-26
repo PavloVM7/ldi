@@ -43,9 +43,7 @@ func TestDi_memory_leak_prevention(t *testing.T) {
 	}
 
 	// Check that resolving map is empty after successful invocation
-	di.mu.Lock()
 	resolvingCount := len(di.resolving)
-	di.mu.Unlock()
 
 	if resolvingCount != 0 {
 		t.Errorf("expected resolving map to be empty after successful invocation, but has %d entries", resolvingCount)
@@ -54,9 +52,7 @@ func TestDi_memory_leak_prevention(t *testing.T) {
 	// Test cleanup method explicitly
 	di.CleanupResolutionTracking()
 
-	di.mu.Lock()
 	resolvingCount = len(di.resolving)
-	di.mu.Unlock()
 
 	if resolvingCount != 0 {
 		t.Errorf("expected resolving map to be empty after cleanup, but has %d entries", resolvingCount)
