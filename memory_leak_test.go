@@ -5,7 +5,7 @@
 package ldi
 
 import (
-	"strings"
+	"errors"
 	"testing"
 )
 
@@ -47,15 +47,6 @@ func TestDi_memory_leak_prevention(t *testing.T) {
 
 	if resolvingCount != 0 {
 		t.Errorf("expected resolving map to be empty after successful invocation, but has %d entries", resolvingCount)
-	}
-
-	// Test cleanup method explicitly
-	di.CleanupResolutionTracking()
-
-	resolvingCount = len(di.resolving)
-
-	if resolvingCount != 0 {
-		t.Errorf("expected resolving map to be empty after cleanup, but has %d entries", resolvingCount)
 	}
 }
 
@@ -100,9 +91,7 @@ func TestDi_clear_functionality(t *testing.T) {
 		t.Fatal("expected error after clear, but got nil")
 	}
 
-	// Check for expected error pattern
-	expectedError := "provider for parameter[0] of type 'string' not found"
-	if !strings.Contains(err.Error(), expectedError) {
-		t.Fatalf("expected error containing '%s', but got: %s", expectedError, err.Error())
+	if !errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("expected ErrProviderNotFound, got %v", err)
 	}
 }

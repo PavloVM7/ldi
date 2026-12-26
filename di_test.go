@@ -181,14 +181,71 @@ func TestDi_Provide_value(t *testing.T) {
 	}
 }
 
-func TestDi_Provide_function_error_not_provided(t *testing.T) {
+func TestDi_Provide_error_only_function_is_rejected(t *testing.T) {
 	di := New()
-	err := di.Provide(func() error { return nil })
-	if err != nil {
-		t.Fatal(err)
+	if err := di.Provide(func() error { return nil }); err == nil {
+		t.Fatal("expected error for function returning only error")
+	}
+	if err := di.Provide(func() *errStruct { return nil }); err == nil {
+		t.Fatal("expected error for function returning only concrete error type")
 	}
 	if di.providers.Len() != 0 {
 		t.Fatalf("expected 0 provider, but got %d", di.providers.Len())
+	}
+}
+
+func TestDi_sentinel_errors(t *testing.T) {
+	t.Run("provider not found", func(t *testing.T) {
+		di := New()
+		err := di.Invoke(func(s string) {})
+		if !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+	})
+	t.Run("duplicate provider", func(t *testing.T) {
+		di := New()
+		if err := di.Provide("a"); err != nil {
+			t.Fatal(err)
+		}
+		err := di.Provide("b")
+		if !errors.Is(err, ErrDuplicateProvider) {
+			t.Fatalf("expected ErrDuplicateProvider, got %v", err)
+		}
+	})
+	t.Run("circular dependency", func(t *testing.T) {
+		di := New()
+		if err := di.Provide(func(b InterfaceB) InterfaceA { return &testA{b: b} }); err != nil {
+			t.Fatal(err)
+		}
+		if err := di.Provide(func(a InterfaceA) InterfaceB { return &testB{a: a} }); err != nil {
+			t.Fatal(err)
+		}
+		err := di.Invoke(func(a InterfaceA) {})
+		if !errors.Is(err, ErrCircularDependency) {
+			t.Fatalf("expected ErrCircularDependency, got %v", err)
+		}
+	})
+}
+
+func TestDi_reentrant_invoke_detects_circular_dependency(t *testing.T) {
+	di := New()
+	var nestedErr error
+	if err := di.Provide(func() string {
+		nestedErr = di.Invoke(func(s string) {})
+		return "value"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := di.Invoke(func(s string) {
+		if s != "value" {
+			t.Fatalf("expected 'value', but got %q", s)
+		}
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !errors.Is(nestedErr, ErrCircularDependency) {
+		t.Fatalf("expected nested invoke to detect circular dependency, got %v", nestedErr)
 	}
 }
 
@@ -455,9 +512,8 @@ func TestDi_circular_dependency_detection(t *testing.T) {
 		t.Fatal("expected circular dependency error, but got nil")
 	}
 
-	expectedError := "circular dependency detected for type"
-	if !strings.Contains(err.Error(), expectedError) {
-		t.Fatalf("expected error containing '%s', but got: %s", expectedError, err.Error())
+	if !errors.Is(err, ErrCircularDependency) {
+		t.Fatalf("expected ErrCircularDependency, got %v", err)
 	}
 }
 

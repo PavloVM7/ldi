@@ -6,8 +6,16 @@
 package ldi
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
+)
+
+// Sentinel errors for programmatic error handling via errors.Is.
+var (
+	ErrCircularDependency = errors.New("circular dependency detected")
+	ErrProviderNotFound   = errors.New("provider not found")
+	ErrDuplicateProvider  = errors.New("provider already exists")
 )
 
 // New creates new Di
@@ -40,12 +48,13 @@ func (d *Di) MustInvoke(functions ...any) *Di {
 	return d
 }
 
-// Invoke calls the provided functions
+// Invoke calls the provided functions.
+// A provider may call Invoke re-entrantly while it is being resolved;
+// resolution state is shared, so circular dependencies are still detected.
 func (d *Di) Invoke(functions ...any) error {
 	for _, function := range functions {
 		_, err := d.innerInvoke(function)
 		if err != nil {
-			d.CleanupResolutionTracking()
 			return err
 		}
 	}
@@ -78,11 +87,10 @@ func (d *Di) Provide(anything any) error {
 //revive:disable:cognitive-complexity
 func (d *Di) provideFunction(function any) error {
 	funcType := reflect.TypeOf(function)
-	count := 0
 	added := make([]reflect.Type, 0, funcType.NumOut())
 	for i := 0; i < funcType.NumOut(); i++ {
 		out := funcType.Out(i)
-		registered, err := d.provideFunctionValue(function, out, i)
+		registered, err := d.provideFunctionValue(function, out)
 		if err != nil {
 			// A rejected function must not leave partial registrations behind.
 			for _, tp := range added {
@@ -93,14 +101,14 @@ func (d *Di) provideFunction(function any) error {
 		if registered {
 			added = append(added, out)
 		}
-		count++
 	}
-	if count == 0 {
-		return fmt.Errorf("function '%s' must return at least one value", funcType)
+	if len(added) == 0 {
+		return fmt.Errorf("function '%s' must return at least one non-error value", funcType)
 	}
 	return nil
 }
-func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, parameterIndex int) (bool, error) {
+
+func (d *Di) provideFunctionValue(function any, parameterType reflect.Type) (bool, error) {
 	ok, err := d.canAddProvider(parameterType)
 	if err != nil {
 		return false, err
@@ -108,7 +116,7 @@ func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, para
 	if !ok {
 		return false, nil
 	}
-	return true, d.providers.addFunction(function, parameterType, parameterIndex)
+	return true, d.providers.addFunction(function, parameterType)
 }
 
 func (d *Di) provideValue(value reflect.Value) error {
@@ -133,34 +141,23 @@ func (d *Di) innerInvoke(function any) ([]reflect.Value, error) {
 		funcValue = reflect.ValueOf(function)
 	}
 	if functionType == nil || functionType.Kind() != reflect.Func {
-		return nil, fmt.Errorf("can't invoke not a function '%s'", functionType)
+		return nil, fmt.Errorf("can't invoke a non-function: %s", functionType)
 	}
 
 	parameterValues := make([]reflect.Value, 0, functionType.NumIn())
 	for i := 0; i < functionType.NumIn(); i++ {
-		paramValue, err := d.provideParameterAndCheck(d, functionType.In(i), i)
+		paramValue, err := d.provideParameter(d, functionType.In(i), i)
 		if err != nil {
-			return nil, fmt.Errorf("function '%s' %w", functionType, err)
+			return nil, fmt.Errorf("function '%s': %w", functionType, err)
 		}
 		parameterValues = append(parameterValues, paramValue)
 	}
 	return functionCall(funcValue, parameterValues)
 }
 
-func (d *Di) provideParameterAndCheck(di *Di, parameterType reflect.Type, parameterIndex int) (reflect.Value, error) {
-	paramValue, err := d.provideParameter(di, parameterType, parameterIndex)
-	if err != nil {
-		return reflect.Value{}, fmt.Errorf("couldn't provide parameter: %w", err)
-	}
-	if paramValue.Kind() == reflect.Invalid {
-		return paramValue, fmt.Errorf("parameter %d of type '%s' not found", parameterIndex, parameterType)
-	}
-	return paramValue, nil
-}
-
 func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex int) (reflect.Value, error) {
 	if _, resolving := d.resolving[parameterType]; resolving {
-		return reflect.Value{}, fmt.Errorf("circular dependency detected for type '%s'", parameterType)
+		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrCircularDependency, parameterType)
 	}
 
 	prov, ok := d.providers.getProvider(parameterType)
@@ -168,8 +165,8 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 		if d.parent != nil {
 			return d.parent.provideParameter(di, parameterType, parameterIndex)
 		}
-		return reflect.Value{}, fmt.Errorf("provider for parameter[%d] of type '%s' not found",
-			parameterIndex, parameterType)
+		return reflect.Value{}, fmt.Errorf("%w for parameter[%d] of type '%s'",
+			ErrProviderNotFound, parameterIndex, parameterType)
 	}
 
 	d.resolving[parameterType] = struct{}{}
@@ -190,19 +187,12 @@ func (d *Di) clearProvidersResolving() {
 	d.resolving = make(map[reflect.Type]struct{})
 }
 
-// CleanupResolutionTracking removes all resolution tracking entries to prevent memory leaks.
-// This should be called after error scenarios where tracking might not be cleaned up.
-func (d *Di) CleanupResolutionTracking() {
-	// Clear all in-flight resolutions
-	d.resolving = make(map[reflect.Type]struct{})
-}
-
 func (d *Di) canAddProvider(tp reflect.Type) (bool, error) {
 	if isError(tp) {
 		return false, nil
 	}
 	if ok := d.providers.contains(tp); ok {
-		return false, fmt.Errorf("provider for type '%s' already exists", tp)
+		return false, fmt.Errorf("%w for type '%s'", ErrDuplicateProvider, tp)
 	}
 	return true, nil
 }

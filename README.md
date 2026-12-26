@@ -8,8 +8,8 @@ __not thread safe__
 - Dependency injection with function and value providers
 - Parent-child container support
 - Circular dependency detection
-- Memory leak prevention with automatic cleanup
-- Resource management with Clear() and CleanupResolutionTracking() methods
+- Sentinel errors (`ErrProviderNotFound`, `ErrCircularDependency`, `ErrDuplicateProvider`) for `errors.Is`
+- Resource management with the Clear() method
 
 ## Usage
 
@@ -27,8 +27,7 @@ err := di.Invoke(func(db Database) {
 
 ## Memory Management
 
-The library automatically cleans up resolution tracking to prevent memory leaks. 
-For manual cleanup, use:
-
-- `Clear()` - Removes all providers and resets container state; parent containers are not affected, clear those explicitly
-- `CleanupResolutionTracking()` - Clears resolution tracking entries
+Resolution tracking is cleaned up automatically after every invocation, even if
+a provider panics. `Clear()` removes all providers from a container and resets
+its state; parent containers are not affected, so clear those explicitly when
+tearing down a chain.

@@ -19,11 +19,10 @@ const (
 )
 
 type provider struct {
-	providerType   providerType
-	value          reflect.Value
-	function       any
-	parameterIndex int
-	providers      providers
+	providerType providerType
+	value        reflect.Value
+	function     any
+	providers    providers
 }
 
 type providers map[reflect.Type]*provider
@@ -38,8 +37,8 @@ func (ps providers) getProvider(tp reflect.Type) (*provider, bool) {
 	return p, ok
 }
 
-func (ps providers) addFunction(function any, parameterType reflect.Type, parameterIndex int) error {
-	return ps.addProvider(parameterType, newFunctionProvider(function, parameterIndex, ps))
+func (ps providers) addFunction(function any, parameterType reflect.Type) error {
+	return ps.addProvider(parameterType, newFunctionProvider(function, ps))
 }
 
 func (ps providers) addValue(value reflect.Value) error {
@@ -48,23 +47,23 @@ func (ps providers) addValue(value reflect.Value) error {
 
 func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
 	if ps.contains(tp) {
-		return fmt.Errorf("provider for type '%s' already exists", tp)
+		return fmt.Errorf("%w for type '%s'", ErrDuplicateProvider, tp)
 	}
 	ps[tp] = prov
 	return nil
 }
 
-func (ps providers) setFunctionProvidersValues(values []reflect.Value) bool {
-	result := false
+// setFunctionProvidersValues caches each result value in the provider of the
+// same type. Every non-error output of a registered function provider is
+// itself registered in ps, so at least one value always matches.
+func (ps providers) setFunctionProvidersValues(values []reflect.Value) {
 	for i := 0; i < len(values); i++ {
 		if pr, ok := ps.getProvider(values[i].Type()); ok {
 			if pr.providerType == functionProviderType {
-				result = true
 				pr.value = values[i]
 			}
 		}
 	}
-	return result
 }
 
 func (ps providers) Len() int {
@@ -92,10 +91,8 @@ func (p *provider) provide(di *Di) (reflect.Value, error) {
 			return reflect.Value{}, err
 		}
 
-		// set function result values to providers to prevent the function from being called again
-		if !p.providers.setFunctionProvidersValues(values) {
-			return reflect.Value{}, fmt.Errorf("values of function '%s' did not set", p.function)
-		}
+		// cache function results so the function is not invoked again
+		p.providers.setFunctionProvidersValues(values)
 
 		return p.value, nil
 	default:
@@ -103,12 +100,11 @@ func (p *provider) provide(di *Di) (reflect.Value, error) {
 	}
 }
 
-func newFunctionProvider(function any, parameterIndex int, providers providers) *provider {
+func newFunctionProvider(function any, providers providers) *provider {
 	return &provider{
-		providerType:   functionProviderType,
-		function:       function,
-		parameterIndex: parameterIndex,
-		providers:      providers,
+		providerType: functionProviderType,
+		function:     function,
+		providers:    providers,
 	}
 }
 
