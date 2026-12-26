@@ -162,13 +162,10 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 	}
 
 	d.resolving[parameterType] = struct{}{}
+	// Clean up resolution tracking even if prov.provide panics.
+	defer delete(d.resolving, parameterType)
 
-	result, err := prov.provide(di)
-
-	// Clean up resolution tracking (always clean up, even on error)
-	delete(d.resolving, parameterType)
-
-	return result, err
+	return prov.provide(di)
 }
 
 // Clear removes all providers and resets the DI container state

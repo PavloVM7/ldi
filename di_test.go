@@ -403,6 +403,37 @@ func TestDi_circular_dependency_detection(t *testing.T) {
 	}
 }
 
+func TestDi_provider_panic_does_not_poison_container(t *testing.T) {
+	di := New().MustProvide(func() string {
+		panic("boom")
+	})
+
+	// First invoke panics inside the provider; recover so the test can continue.
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("expected provider panic on first invoke")
+			}
+		}()
+		_ = di.Invoke(func(s string) {})
+	}()
+
+	// A panic must not leave resolution tracking behind: the second invoke
+	// has to reproduce the provider panic instead of failing with a bogus
+	// circular-dependency error.
+	err := func() (err error) {
+		defer func() {
+			if recover() != nil {
+				err = nil // provider panicked again — container stayed healthy
+			}
+		}()
+		return di.Invoke(func(s string) {})
+	}()
+	if err != nil {
+		t.Fatalf("container poisoned after provider panic: %v", err)
+	}
+}
+
 func arrayEquals[T comparable](t *testing.T, actual []T, expected []T) {
 	t.Helper()
 	if len(actual) != len(expected) {
