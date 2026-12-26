@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestDi_ClearAll(t *testing.T) {
+func TestDi_Clear(t *testing.T) {
 	const (
 		parent1ProvidedValue = "test string"
 		parent2ProvidedValue = 123
@@ -42,15 +42,41 @@ func TestDi_ClearAll(t *testing.T) {
 	if parent2.providers.Len() != 1 {
 		t.Fatalf("expected 1 provider, but got %d", parent2.providers.Len())
 	}
-	di.ClearAll()
+	// Clear is local to a container: tear the chain down one node at a time.
+	di.Clear()
 	if di.providers.Len() != 0 {
 		t.Fatalf("expected 0 provider, but got %d", di.providers.Len())
 	}
+	if parent2.providers.Len() != 1 {
+		t.Fatalf("expected parent2 to keep 1 provider, but got %d", parent2.providers.Len())
+	}
+	parent2.Clear()
+	parent1.Clear()
 	if parent1.providers.Len() != 0 {
 		t.Fatalf("expected 0 provider, but got %d", parent1.providers.Len())
 	}
 	if parent2.providers.Len() != 0 {
 		t.Fatalf("expected 0 provider, but got %d", parent2.providers.Len())
+	}
+}
+
+func TestDi_Clear_shared_parent_siblings_stay_intact(t *testing.T) {
+	parent := New().MustProvide("shared")
+	childA := NewWithParent(parent)
+	childB := NewWithParent(parent)
+
+	childA.Clear()
+
+	err := childB.Invoke(func(s string) {
+		if s != "shared" {
+			t.Fatalf("expected 'shared', but got %q", s)
+		}
+	})
+	if err != nil {
+		t.Fatalf("clearing one child must not affect its sibling: %v", err)
+	}
+	if parent.providers.Len() != 1 {
+		t.Fatalf("expected parent to keep its provider, but got %d", parent.providers.Len())
 	}
 }
 

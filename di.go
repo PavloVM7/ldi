@@ -179,7 +179,8 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 	return prov.provide(di)
 }
 
-// Clear removes all providers and resets the DI container state
+// Clear removes all providers and resets the DI container state.
+// It does not affect parent containers; clear those explicitly.
 func (d *Di) Clear() {
 	d.clearProvidersResolving()
 }
@@ -194,14 +195,6 @@ func (d *Di) clearProvidersResolving() {
 func (d *Di) CleanupResolutionTracking() {
 	// Clear all in-flight resolutions
 	d.resolving = make(map[reflect.Type]struct{})
-}
-
-// ClearAll removes all providers and resets the DI container state, including parent containers
-func (d *Di) ClearAll() {
-	if d.parent != nil {
-		d.parent.ClearAll()
-	}
-	d.clearProvidersResolving()
 }
 
 func (d *Di) canAddProvider(tp reflect.Type) (bool, error) {

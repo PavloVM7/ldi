@@ -30,6 +30,5 @@ err := di.Invoke(func(db Database) {
 The library automatically cleans up resolution tracking to prevent memory leaks. 
 For manual cleanup, use:
 
-- `Clear()` - Removes all providers and resets container state
+- `Clear()` - Removes all providers and resets container state; parent containers are not affected, clear those explicitly
 - `CleanupResolutionTracking()` - Clears resolution tracking entries
-- `ClearAll()` - Removes all providers and resets container state, including parent containers
