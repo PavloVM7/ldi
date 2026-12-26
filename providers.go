@@ -125,13 +125,54 @@ func isError(tp reflect.Type) bool {
 
 func functionCall(fnc reflect.Value, args []reflect.Value) ([]reflect.Value, error) {
 	results := fnc.Call(args)
-	for _, r := range results {
-		if isError(r.Type()) {
-			if err, ok := r.Interface().(error); ok {
-				// if an error occurs when calling a function, we are not interested in other results
-				return nil, err
-			}
-		}
+	if err := extractCallError(results); err != nil {
+		// if an error occurs when calling a function, we are not interested in other results
+		return nil, err
 	}
 	return results, nil
+}
+
+// extractCallError returns the error result of a function call, following the
+// Go convention that the error, if any, is the last return value. Earlier
+// results are ignored even if their type implements error. A nil result —
+// including a typed nil such as (*myErr)(nil) — is not an error.
+func extractCallError(results []reflect.Value) error {
+	if len(results) == 0 {
+		return nil
+	}
+	last := results[len(results)-1]
+	if !isError(last.Type()) || isNilValue(last) {
+		return nil
+	}
+	err, ok := last.Interface().(error)
+	if !ok {
+		return nil
+	}
+	return err
+}
+
+// isNilValue reports whether v is nil, unwrapping one level of interface so
+// that a typed nil stored in an error interface is detected as well.
+func isNilValue(v reflect.Value) bool {
+	if !isNilable(v) {
+		return false
+	}
+	if v.IsNil() {
+		return true
+	}
+	if v.Kind() == reflect.Interface {
+		elem := v.Elem()
+		return elem.IsValid() && isNilable(elem) && elem.IsNil()
+	}
+	return false
+}
+
+func isNilable(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map,
+		reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+		return true
+	default:
+		return false
+	}
 }

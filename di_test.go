@@ -5,6 +5,7 @@
 package ldi
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -462,6 +463,82 @@ func TestDi_provider_panic_does_not_poison_container(t *testing.T) {
 	}()
 	if err != nil {
 		t.Fatalf("container poisoned after provider panic: %v", err)
+	}
+}
+
+type errStruct struct {
+	msg string
+}
+
+func (e *errStruct) Error() string { return e.msg }
+
+func TestDi_typed_nil_error_result_is_not_a_failure(t *testing.T) {
+	di := New().MustProvide(func() (string, error) {
+		var e *errStruct // typed nil stored in the error interface
+		return "ok", e
+	})
+	err := di.Invoke(func(s string) {
+		if s != "ok" {
+			t.Fatalf("expected 'ok', but got %q", s)
+		}
+	})
+	if err != nil {
+		t.Fatalf("typed nil error must not fail invoke: %v", err)
+	}
+}
+
+func TestDi_typed_nil_concrete_error_result_is_not_a_failure(t *testing.T) {
+	di := New().MustProvide(func() (string, *errStruct) {
+		return "ok", nil
+	})
+	err := di.Invoke(func(s string) {
+		if s != "ok" {
+			t.Fatalf("expected 'ok', but got %q", s)
+		}
+	})
+	if err != nil {
+		t.Fatalf("typed nil error must not fail invoke: %v", err)
+	}
+}
+
+func TestDi_error_like_result_before_last_is_not_fatal(t *testing.T) {
+	di := New().MustProvide(func() (*errStruct, string) {
+		return &errStruct{msg: "not fatal"}, "value"
+	})
+	err := di.Invoke(func(s string) {
+		if s != "value" {
+			t.Fatalf("expected 'value', but got %q", s)
+		}
+	})
+	if err != nil {
+		t.Fatalf("error-like result before the last one must not fail invoke: %v", err)
+	}
+}
+
+func TestDi_error_result_still_fails(t *testing.T) {
+	di := New().MustProvide(func() (string, error) {
+		return "", errors.New("boom")
+	})
+	err := di.Invoke(func(s string) {
+		t.Fatal("should not reach here due to provider error")
+	})
+	if err == nil {
+		t.Fatal("expected error, but got nil")
+	}
+	if !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("expected error containing 'boom', but got: %s", err.Error())
+	}
+}
+
+func TestDi_provider_function_nil_error_result(t *testing.T) {
+	di := New().MustProvide(func() (int, error) { return 42, nil })
+	err := di.Invoke(func(i int) {
+		if i != 42 {
+			t.Fatalf("expected 42, but got %d", i)
+		}
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
