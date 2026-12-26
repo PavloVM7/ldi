@@ -201,6 +201,37 @@ func TestDi_Provide_function_duplicate(t *testing.T) {
 		t.Fatalf("expected 1 provider, but got %d", di.providers.Len())
 	}
 }
+
+func TestDi_Provide_function_duplicate_is_atomic(t *testing.T) {
+	di := New()
+	if err := di.Provide("existing"); err != nil {
+		t.Fatal(err)
+	}
+	// func returns (int, string); string is a duplicate, so the whole
+	// Provide must fail and leave no partial registration of int.
+	err := di.Provide(func() (int, string) { return 1, "new" })
+	if err == nil {
+		t.Fatal("expected error, but got nil")
+	}
+	// The failed Provide must not have registered int: providing it now
+	// must succeed (before the fix it was already taken).
+	if err := di.Provide(42); err != nil {
+		t.Fatalf("container poisoned by partial registration: %v", err)
+	}
+}
+
+func TestDi_Provide_function_same_type_twice_is_atomic(t *testing.T) {
+	di := New()
+	err := di.Provide(func() (string, string) { return "a", "b" })
+	if err == nil {
+		t.Fatal("expected error, but got nil")
+	}
+	// No partial registration: string must still be free.
+	if err := di.Provide("free"); err != nil {
+		t.Fatalf("container poisoned by partial registration: %v", err)
+	}
+}
+
 func TestDi_Provide_function(t *testing.T) {
 	di := New()
 	err := di.Provide(GetITest)

@@ -75,12 +75,23 @@ func (d *Di) Provide(anything any) error {
 	return d.provideValue(val)
 }
 
+//revive:disable:cognitive-complexity
 func (d *Di) provideFunction(function any) error {
 	funcType := reflect.TypeOf(function)
 	count := 0
+	added := make([]reflect.Type, 0, funcType.NumOut())
 	for i := 0; i < funcType.NumOut(); i++ {
-		if err := d.provideFunctionValue(function, funcType.Out(i), i); err != nil {
+		out := funcType.Out(i)
+		registered, err := d.provideFunctionValue(function, out, i)
+		if err != nil {
+			// A rejected function must not leave partial registrations behind.
+			for _, tp := range added {
+				delete(d.providers, tp)
+			}
 			return fmt.Errorf("failed to add function '%s' as provider: %w", funcType, err)
+		}
+		if registered {
+			added = append(added, out)
 		}
 		count++
 	}
@@ -89,15 +100,15 @@ func (d *Di) provideFunction(function any) error {
 	}
 	return nil
 }
-func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, parameterIndex int) error {
+func (d *Di) provideFunctionValue(function any, parameterType reflect.Type, parameterIndex int) (bool, error) {
 	ok, err := d.canAddProvider(parameterType)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ok {
-		return nil
+		return false, nil
 	}
-	return d.providers.addFunction(function, parameterType, parameterIndex)
+	return true, d.providers.addFunction(function, parameterType, parameterIndex)
 }
 
 func (d *Di) provideValue(value reflect.Value) error {

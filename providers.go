@@ -9,7 +9,7 @@ import (
 	"reflect"
 )
 
-var errTp = reflect.TypeOf((*error)(nil)).Elem()
+var errTp = reflect.TypeFor[error]()
 
 type providerType uint8
 
