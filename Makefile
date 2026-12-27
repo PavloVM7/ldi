@@ -11,6 +11,10 @@ lint:
 test:
 	go test ./... -v -cover
 
+.PHONY: test-bench
+test-bench:
+	go test bench_test.go -v -bench=. -benchmem -count=3
+
 .PHONY: check
 check: lint test
 

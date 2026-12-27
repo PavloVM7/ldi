@@ -18,7 +18,7 @@ func BenchmarkInvoke_valueProvider(b *testing.B) {
 	di := ldi.New().MustProvide(benchValue)
 	fn := func(string) {}
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if err := di.Invoke(fn); err != nil {
 			b.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func BenchmarkInvoke_parentChain(b *testing.B) {
 	leaf := ldi.NewWithParent(middle)
 	fn := func(string) {}
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if err := leaf.Invoke(fn); err != nil {
 			b.Fatal(err)
 		}
@@ -59,7 +59,7 @@ func BenchmarkInvoke_parentChain(b *testing.B) {
 func BenchmarkGet(b *testing.B) {
 	di := ldi.New().MustProvide(42)
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if _, err := ldi.Get[int](di); err != nil {
 			b.Fatal(err)
 		}
@@ -69,7 +69,7 @@ func BenchmarkGet(b *testing.B) {
 // BenchmarkProvide measures container creation plus value registration.
 func BenchmarkProvide(b *testing.B) {
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		if err := ldi.New().Provide(benchValue); err != nil {
 			b.Fatal(err)
 		}
