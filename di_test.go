@@ -182,6 +182,16 @@ func TestDi_Provide_value(t *testing.T) {
 	}
 }
 
+func TestDi_Provide_error_value_is_rejected(t *testing.T) {
+	di := New()
+	if err := di.Provide(&errStruct{msg: "boom"}); err == nil {
+		t.Fatal("expected error for error-typed value")
+	}
+	if di.providers.Len() != 0 {
+		t.Fatalf("expected 0 provider, but got %d", di.providers.Len())
+	}
+}
+
 func TestDi_Provide_error_only_function_is_rejected(t *testing.T) {
 	di := New()
 	if err := di.Provide(func() error { return nil }); err == nil {
