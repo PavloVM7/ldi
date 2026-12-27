@@ -46,7 +46,7 @@ func New() *Di {
 // NewWithParent creates new Di with parent
 func NewWithParent(parent *Di) *Di {
 	return &Di{
-		providers: newProviders(),
+		providers: make(providers),
 		parent:    parent,
 		resolving: make(map[reflect.Type]struct{}),
 	}

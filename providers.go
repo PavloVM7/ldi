@@ -85,13 +85,6 @@ func (ps providers) Len() int {
 	return len(ps)
 }
 
-func newProviders() providers {
-	// initial value of the number of providers,
-	// there is no point in creating a list of providers without the providers themselves
-	const initialValue = 1
-	return make(providers, initialValue)
-}
-
 func (p *provider) provide(di *Di) (reflect.Value, error) {
 	switch p.providerType {
 	case valueProviderType:
