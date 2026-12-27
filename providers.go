@@ -66,8 +66,11 @@ func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
 }
 
 // setFunctionProvidersValues caches each result value in the provider of the
-// same type. Every non-error output of a registered function provider is
-// itself registered in ps, so at least one value always matches.
+// same type. Matching by type is sound because ps holds at most one provider
+// per type (addProvider rejects duplicates), so a value of type T can only
+// belong to the provider registered for T. Every non-error output of a
+// registered function provider is itself registered in ps, so at least one
+// value always matches.
 func (ps providers) setFunctionProvidersValues(values []reflect.Value) {
 	for i := 0; i < len(values); i++ {
 		if pr, ok := ps.getProvider(values[i].Type()); ok {
