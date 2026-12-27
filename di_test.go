@@ -930,6 +930,30 @@ func TestDi_Invoke_reflect_value(t *testing.T) {
 	}
 }
 
+func TestDi_notFound_errorContext(t *testing.T) {
+	t.Run("Get reports the type without parameter context", func(t *testing.T) {
+		_, err := Get[string](New())
+		if !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+		if strings.Contains(err.Error(), "parameter") {
+			t.Fatalf("Get error must not mention a parameter index: %v", err)
+		}
+		if !strings.Contains(err.Error(), "string") {
+			t.Fatalf("Get error should name the missing type: %v", err)
+		}
+	})
+	t.Run("Invoke keeps the parameter index", func(t *testing.T) {
+		err := New().Invoke(func(s string) {})
+		if !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+		if !strings.Contains(err.Error(), "parameter[0]") {
+			t.Fatalf("Invoke error should keep the parameter index: %v", err)
+		}
+	})
+}
+
 func TestDi_zeroValue(t *testing.T) {
 	t.Run("provide and resolve a value", func(t *testing.T) {
 		var di Di

@@ -184,7 +184,7 @@ func Get[T any](di *Di) (T, error) {
 		return zero, errNilContainer
 	}
 	tp := reflect.TypeFor[T]()
-	v, err := di.provideParameter(di, tp, 0)
+	v, err := di.provideParameter(di, tp)
 	if err != nil {
 		return zero, err
 	}
@@ -293,18 +293,18 @@ func (d *Di) innerInvoke(function any) ([]reflect.Value, error) {
 // resolves to a zero slice instead.
 func (d *Di) invokeParameter(functionType reflect.Type, i int) (reflect.Value, error) {
 	paramType := functionType.In(i)
-	paramValue, err := d.provideParameter(d, paramType, i)
+	paramValue, err := d.provideParameter(d, paramType)
 	if err == nil {
 		return paramValue, nil
 	}
 	optional := functionType.IsVariadic() && i == functionType.NumIn()-1 && errors.Is(err, ErrProviderNotFound)
 	if !optional {
-		return reflect.Value{}, fmt.Errorf("function '%s': %w", functionType, err)
+		return reflect.Value{}, fmt.Errorf("function '%s' parameter[%d]: %w", functionType, i, err)
 	}
 	return reflect.Zero(paramType), nil
 }
 
-func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex int) (reflect.Value, error) {
+func (d *Di) provideParameter(di *Di, parameterType reflect.Type) (reflect.Value, error) {
 	if _, resolving := d.resolving[parameterType]; resolving {
 		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrCircularDependency, parameterType)
 	}
@@ -312,10 +312,9 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 	prov, ok := d.providers.getProvider(parameterType)
 	if !ok {
 		if d.parent != nil {
-			return d.parent.provideParameter(di, parameterType, parameterIndex)
+			return d.parent.provideParameter(di, parameterType)
 		}
-		return reflect.Value{}, fmt.Errorf("%w for parameter[%d] of type '%s'",
-			ErrProviderNotFound, parameterIndex, parameterType)
+		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrProviderNotFound, parameterType)
 	}
 
 	// Lazily initialize the tracking map for a zero-value Di; this is its only
