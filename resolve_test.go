@@ -517,6 +517,24 @@ func TestDi_Invoke_reflect_value(t *testing.T) {
 	}
 }
 
+func TestDi_Invoke_non_function(t *testing.T) {
+	t.Run("nil", func(t *testing.T) {
+		if err := New().Invoke(nil); err == nil {
+			t.Fatal("expected error for nil function")
+		}
+	})
+	t.Run("non-function value", func(t *testing.T) {
+		if err := New().Invoke("not a function"); err == nil {
+			t.Fatal("expected error for non-function value")
+		}
+	})
+	t.Run("invalid reflect.Value", func(t *testing.T) {
+		if err := New().Invoke(reflect.Value{}); err == nil {
+			t.Fatal("expected error for invalid reflect.Value")
+		}
+	})
+}
+
 func TestDi_notFound_errorContext(t *testing.T) {
 	t.Run("Get reports the type without parameter context", func(t *testing.T) {
 		_, err := Get[string](New())

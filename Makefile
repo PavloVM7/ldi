@@ -20,6 +20,13 @@ test-bench:
 .PHONY: check
 check: lint test
 
+file ?= ./di.go
+.PHONY: mutate
+mutate:
+	go test ./... && \
+	mutate4go $(file) --scan && \
+	mutate4go $(file) --max-workers 3
+
 .PHONY: verify
 verify:
 	gofmt -s -w . && \
