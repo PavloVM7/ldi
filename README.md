@@ -1,7 +1,13 @@
 # ldi
+
+[![Release](https://img.shields.io/github/v/release/PavloVM7/ldi)](https://github.com/PavloVM7/ldi/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/PavloVM7/ldi/go.yml?branch=master)](https://github.com/PavloVM7/ldi/actions/workflows/go.yml)
+
 Lightweight dependency injection
 
-__not thread safe__
+__Not thread safe__: a `Di` must not be used from multiple goroutines
+concurrently — resolution lazily evaluates function providers and mutates
+their cached state.
 
 ## Features
 
@@ -12,6 +18,23 @@ __not thread safe__
 - Circular dependency detection
 - Sentinel errors (`ErrProviderNotFound`, `ErrCircularDependency`, `ErrDuplicateProvider`) for `errors.Is`
 - Resource management with the Clear() method
+
+## Why ldi?
+
+Go has several DI approaches; ldi deliberately takes the smallest one:
+
+- **`google/wire`** — compile-time, code-generated injectors. Fully type-safe
+  with no runtime cost, but wiring changes require regenerating code.
+- **`uber-go/fx`** / **`samber/do`** — runtime containers bundled with an
+  application framework: lifecycle management, modules, health checks,
+  graceful shutdown. More capable, more conventions to learn.
+- **`ldi`** — a minimal runtime container: `Provide`, `ProvideAs`, `Get`,
+  `Invoke`, parent-child containers, circular-dependency detection and
+  sentinel errors. No code generation, no lifecycle management; wiring
+  mistakes surface at runtime through reflection.
+
+Reach for ldi when you want a small container for a service, tool or test
+rather than an application framework.
 
 ## Usage
 
@@ -26,6 +49,10 @@ err := di.Invoke(func(db Database) {
     // use database
 })
 ```
+
+`Database` is an interface, so it cannot be registered as a plain value —
+it must come from a factory function like above, or be bound with
+`ProvideAs` (see [Interface bindings](#interface-bindings)).
 
 ### Interface bindings
 
@@ -53,6 +80,28 @@ err := di.Invoke(func(db Database) {
 ```go
 db, err := Get[Database](di)
 ```
+
+## Error handling
+
+Registration and resolution failures wrap the sentinel errors
+`ErrProviderNotFound`, `ErrCircularDependency` and `ErrDuplicateProvider`,
+so callers can branch programmatically with `errors.Is`:
+
+```go
+if _, err := Get[Database](di); err != nil {
+	switch {
+	case errors.Is(err, ErrProviderNotFound):
+		// nothing registered for Database in this container or its ancestors
+	case errors.Is(err, ErrCircularDependency):
+		// a provider (indirectly) depends on itself
+	default:
+		// duplicate registration, invalid argument, provider failure, ...
+	}
+}
+```
+
+Failures outside registration and resolution (e.g. passing a non-function
+to `Invoke`) are plain errors without a sentinel.
 
 ## Semantics
 
