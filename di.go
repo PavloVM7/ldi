@@ -109,8 +109,15 @@ func (d *Di) MustProvide(provide any) *Di {
 // bind a value to an interface type. Function providers are lazy: the
 // function runs on the first resolution of any of its outputs and the
 // results are cached, so each function provider behaves as a per-container
-// singleton.
+// singleton. A reflect.Value argument is unwrapped, so the value it wraps is
+// provided rather than the reflect.Value itself.
 func (d *Di) Provide(anything any) error {
+	if rv, ok := anything.(reflect.Value); ok {
+		if !rv.IsValid() {
+			return fmt.Errorf("can't provide invalid value '%v'", anything)
+		}
+		anything = rv.Interface()
+	}
 	val := reflect.ValueOf(anything)
 	if val.Kind() == reflect.Invalid {
 		return fmt.Errorf("can't provide invalid value '%v'", anything)

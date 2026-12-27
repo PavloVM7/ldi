@@ -930,6 +930,50 @@ func TestDi_Invoke_reflect_value(t *testing.T) {
 	}
 }
 
+func TestDi_Provide_reflectValue(t *testing.T) {
+	t.Run("unwraps to the wrapped type, not reflect.Value", func(t *testing.T) {
+		di := New()
+		if err := di.Provide(reflect.ValueOf(42)); err != nil {
+			t.Fatal(err)
+		}
+		if di.Len() != 1 {
+			t.Fatalf("expected 1 provider, got %d", di.Len())
+		}
+		got, err := Get[int](di)
+		if err != nil {
+			t.Fatalf("expected the wrapped int to resolve: %v", err)
+		}
+		if got != 42 {
+			t.Fatalf("expected 42, got %d", got)
+		}
+		if Has[reflect.Value](di) {
+			t.Fatal("reflect.Value itself must not be registered")
+		}
+	})
+	t.Run("invalid reflect.Value is rejected", func(t *testing.T) {
+		di := New()
+		if err := di.Provide(reflect.Value{}); err == nil {
+			t.Fatal("expected error for an invalid reflect.Value")
+		}
+		if di.Len() != 0 {
+			t.Fatalf("expected 0 providers, got %d", di.Len())
+		}
+	})
+	t.Run("reflect.Value wrapping a function provides the function", func(t *testing.T) {
+		di := New()
+		if err := di.Provide(reflect.ValueOf(func() string { return "unwrapped" })); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Get[string](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "unwrapped" {
+			t.Fatalf("expected 'unwrapped', got %q", got)
+		}
+	})
+}
+
 func TestDi_Invoke_variadic(t *testing.T) {
 	t.Run("no provider yields zero variadic args", func(t *testing.T) {
 		di := New()
