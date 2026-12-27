@@ -20,8 +20,10 @@
 //
 // A Di may have a parent container. Resolution walks the parent chain, so a
 // container finds its own providers first and only then those of its
-// ancestors. Clear and Remove affect only the container itself, never its
-// ancestors.
+// ancestors. A function provider's own parameters are resolved starting from
+// the container that requested it, so a child can supply or override the
+// dependencies a parent factory needs. Clear and Remove affect only the
+// container itself, never its ancestors.
 //
 // Failures are reported as errors wrapping the sentinels ErrCircularDependency,
 // ErrProviderNotFound and ErrDuplicateProvider; use errors.Is to branch on
@@ -90,8 +92,9 @@ func (d *Di) MustInvoke(functions ...any) *Di {
 	return d
 }
 
-// Invoke calls the provided functions. Each function is either a func
-// value or a reflect.Value wrapping a func. A variadic parameter receives
+// Invoke calls the provided functions in order and returns after the first
+// one fails, so later functions are not called. Each function is either a
+// func value or a reflect.Value wrapping a func. A variadic parameter receives
 // the registered slice of its element type when one is present, otherwise
 // the function is called with zero variadic arguments. A provider may call
 // Invoke re-entrantly while it is being resolved; resolution state is
@@ -330,7 +333,9 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type) (reflect.Value
 }
 
 // Len returns the number of providers registered in di itself, excluding
-// those of ancestor containers.
+// those of ancestor containers. Each registered type counts once, so a
+// function returning several non-error values contributes one provider per
+// output type.
 func (d *Di) Len() int {
 	return d.providers.Len()
 }

@@ -916,6 +916,12 @@ func TestDi_Len(t *testing.T) {
 	if di.Len() != 0 {
 		t.Fatalf("expected 0 providers after Clear, but got %d", di.Len())
 	}
+	// Len counts registered types, not functions: a function with two
+	// non-error outputs contributes two providers.
+	multi := New().MustProvide(func() (int, string) { return 1, "a" })
+	if multi.Len() != 2 {
+		t.Fatalf("expected 2 (one per output type), but got %d", multi.Len())
+	}
 }
 
 func TestDi_Invoke_reflect_value(t *testing.T) {
@@ -952,6 +958,80 @@ func TestDi_notFound_errorContext(t *testing.T) {
 			t.Fatalf("Invoke error should keep the parameter index: %v", err)
 		}
 	})
+}
+
+func TestDi_resolutionContext(t *testing.T) {
+	type cfg struct{ v string }
+	type derived struct{ v string }
+
+	t.Run("child overrides a parent factory's input", func(t *testing.T) {
+		parent := New().MustProvide(func(c cfg) derived {
+			return derived{v: "factory saw " + c.v}
+		})
+		child := NewWithParent(parent).MustProvide(cfg{v: "child"})
+		got, err := Get[derived](child)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.v != "factory saw child" {
+			t.Fatalf("expected factory to see the child's cfg, got %q", got.v)
+		}
+	})
+	t.Run("falls back to an ancestor when the child has no override", func(t *testing.T) {
+		parent := New().
+			MustProvide(cfg{v: "parent"}).
+			MustProvide(func(c cfg) derived {
+				return derived{v: "factory saw " + c.v}
+			})
+		child := NewWithParent(parent)
+		got, err := Get[derived](child)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.v != "factory saw parent" {
+			t.Fatalf("expected factory to see the parent's cfg, got %q", got.v)
+		}
+	})
+}
+
+func TestDi_Invoke_stopsAtFirstFailure(t *testing.T) {
+	di := New().MustProvide("ok")
+	later := false
+	err := di.Invoke(
+		func(s string) {},       // resolves
+		func(missing int) {},    // no int provider -> fails
+		func() { later = true }, // must not run
+	)
+	if !errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("expected ErrProviderNotFound, got %v", err)
+	}
+	if later {
+		t.Fatal("a function after the failing one must not run")
+	}
+}
+
+func TestDi_threeOutputFactory_runsOnce(t *testing.T) {
+	calls := 0
+	di := New().MustProvide(func() (int, string, bool) {
+		calls++
+		return 1, "a", true
+	})
+	if err := di.Invoke(func(i int) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := di.Invoke(func(s string) {}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Get[bool](di)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got {
+		t.Fatal("expected true")
+	}
+	if calls != 1 {
+		t.Fatalf("expected the factory to run once, but it ran %d times", calls)
+	}
 }
 
 func TestDi_zeroValue(t *testing.T) {

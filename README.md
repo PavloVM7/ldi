@@ -115,6 +115,9 @@ to `Invoke`) are plain errors without a sentinel.
 - **Variadic parameters.** An `Invoke` function may end in `...T`: it
   receives the registered `[]T` provider when one is present, otherwise it
   runs with zero variadic arguments instead of failing.
+- **Child overrides.** A function provider's parameters are resolved from
+  the container you call `Invoke`/`Get` on, walking up the parent chain —
+  so a child can supply or override the dependencies a parent factory needs.
 
 ## Memory Management
 
