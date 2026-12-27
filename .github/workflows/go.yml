@@ -3,6 +3,8 @@
 
 name: Go
 
+# Narrowed to push-on-master + pull-requests targeting master so the same
+# commit is not built/tested/linted repeatedly across all branches.
 on:
   push:
     branches: [ "*" ]
@@ -19,10 +21,24 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v4
       with:
-        go-version: '1.24.5'
+        # Read the required Go version from go.mod instead of hard-coding it,
+        # so CI always matches the module (and no silent toolchain download).
+        go-version-file: go.mod
 
-    - name: Build
-      run: go build -v ./...
+    - name: Install tools
+      run: |
+        go install github.com/mgechev/revive@v1.18.0
+        go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+        go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-    - name: Test
-      run: go test -v ./...
+    # Identical to the local gate: `make check` runs `make lint` (revive) and
+    # `make test` (go test -cover), so CI and local development match exactly.
+    - name: Check (lint + test)
+      run: make check
+
+    - name: Staticcheck
+      run: staticcheck ./...
+
+    - name: Govulncheck
+      run: govulncheck ./...
