@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -910,13 +911,8 @@ func TestDi_MustProvide_panics_with_context(t *testing.T) {
 
 func arrayEquals[T comparable](t *testing.T, actual []T, expected []T) {
 	t.Helper()
-	if len(actual) != len(expected) {
-		t.Fatal("expected array length to be equal", len(expected), "!=", len(actual))
-	}
-	for i := 0; i < len(actual); i++ {
-		if actual[i] != expected[i] {
-			t.Fatal("expected array value to be equal", expected[i], "!=", actual[i])
-		}
+	if !slices.Equal(actual, expected) {
+		t.Fatalf("expected slices to be equal: %v != %v", expected, actual)
 	}
 }
 
