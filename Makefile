@@ -20,9 +20,9 @@ check: lint test
 
 .PHONY: verify
 verify:
-	gofmt -s -w .
-	go vet ./...
-	make test
+	gofmt -s -w . && \
+	go vet ./... && \
+	make test && \
 	make lint
 	staticcheck ./...
 	govulncheck ./...
