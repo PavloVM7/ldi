@@ -46,7 +46,7 @@ var (
 
 // errNilContainer is returned by the package-level helpers when no container
 // is given.
-var errNilContainer = errors.New("ldi: nil container")
+var errNilContainer = errors.New("nil container")
 
 // New creates new Di
 func New() *Di {
@@ -62,12 +62,23 @@ func NewWithParent(parent *Di) *Di {
 	}
 }
 
-// Di provides dependency injection
+// Di provides dependency injection. The zero value is an empty, usable
+// container.
 type Di struct {
 	providers providers
 	parent    *Di
 	// track in-flight provider resolutions to detect circular dependencies
 	resolving map[reflect.Type]struct{}
+}
+
+// initProviders lazily creates the provider map so the zero value of Di is
+// usable, exactly like a container returned by New. It is called by the
+// entry points that register providers; the providers map is only ever
+// written through them.
+func (d *Di) initProviders() {
+	if d.providers == nil {
+		d.providers = make(providers)
+	}
 }
 
 // MustInvoke calls the provided functions and panics with context if any
@@ -112,6 +123,7 @@ func (d *Di) MustProvide(provide any) *Di {
 // singleton. A reflect.Value argument is unwrapped, so the value it wraps is
 // provided rather than the reflect.Value itself.
 func (d *Di) Provide(anything any) error {
+	d.initProviders()
 	if rv, ok := anything.(reflect.Value); ok {
 		if !rv.IsValid() {
 			return fmt.Errorf("can't provide invalid value '%v'", anything)
@@ -139,6 +151,7 @@ func ProvideAs[I any](di *Di, value I) error {
 	if di == nil {
 		return errNilContainer
 	}
+	di.initProviders()
 	tp := reflect.TypeFor[I]()
 	if tp.Kind() != reflect.Interface {
 		return fmt.Errorf("can't use ProvideAs with non-interface type '%s'", tp)
@@ -305,6 +318,11 @@ func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex
 			ErrProviderNotFound, parameterIndex, parameterType)
 	}
 
+	// Lazily initialize the tracking map for a zero-value Di; this is its only
+	// write site.
+	if d.resolving == nil {
+		d.resolving = make(map[reflect.Type]struct{})
+	}
 	d.resolving[parameterType] = struct{}{}
 	// Clean up resolution tracking even if prov.provide panics.
 	defer delete(d.resolving, parameterType)

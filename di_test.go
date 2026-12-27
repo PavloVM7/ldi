@@ -930,6 +930,80 @@ func TestDi_Invoke_reflect_value(t *testing.T) {
 	}
 }
 
+func TestDi_zeroValue(t *testing.T) {
+	t.Run("provide and resolve a value", func(t *testing.T) {
+		var di Di
+		if err := di.Provide(42); err != nil {
+			t.Fatal(err)
+		}
+		if di.Len() != 1 {
+			t.Fatalf("expected 1 provider, got %d", di.Len())
+		}
+		got, err := Get[int](&di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != 42 {
+			t.Fatalf("expected 42, got %d", got)
+		}
+	})
+	t.Run("resolve a function provider", func(t *testing.T) {
+		var di Di
+		di.MustProvide(func() string { return "zero" })
+		got, err := Get[string](&di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "zero" {
+			t.Fatalf("expected 'zero', got %q", got)
+		}
+	})
+	t.Run("inspection and removal are safe", func(t *testing.T) {
+		var di Di
+		if di.Len() != 0 {
+			t.Fatal("expected 0 providers")
+		}
+		if Has[int](&di) {
+			t.Fatal("expected Has to report false")
+		}
+		if err := Remove[int](&di); !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+		di.Clear() // must not panic on a zero value
+	})
+}
+
+func TestNilContainer_error(t *testing.T) {
+	t.Run("package-level helpers report nil container", func(t *testing.T) {
+		if _, err := Get[string](nil); err == nil || !strings.Contains(err.Error(), "nil container") {
+			t.Fatalf("expected nil container error, got %v", err)
+		}
+		if err := Remove[string](nil); err == nil || !strings.Contains(err.Error(), "nil container") {
+			t.Fatalf("expected nil container error, got %v", err)
+		}
+		if err := ProvideAs[ITest](nil, &testStruct{}); err == nil || !strings.Contains(err.Error(), "nil container") {
+			t.Fatalf("expected nil container error, got %v", err)
+		}
+	})
+	t.Run("MustProvideAs does not double-prefix", func(t *testing.T) {
+		defer func() {
+			r := recover()
+			err, ok := r.(error)
+			if !ok {
+				t.Fatalf("expected an error panic, got %v", r)
+			}
+			msg := err.Error()
+			if n := strings.Count(msg, "ldi:"); n != 1 {
+				t.Fatalf("expected exactly one 'ldi:' prefix, got %d in %q", n, msg)
+			}
+			if !strings.Contains(msg, "MustProvideAs") {
+				t.Fatalf("expected panic to mention MustProvideAs, got %q", msg)
+			}
+		}()
+		MustProvideAs[ITest](nil, &testStruct{})
+	})
+}
+
 func TestDi_Provide_reflectValue(t *testing.T) {
 	t.Run("unwraps to the wrapped type, not reflect.Value", func(t *testing.T) {
 		di := New()
