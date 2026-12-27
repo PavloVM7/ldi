@@ -464,6 +464,68 @@ func TestDi_Provide_is_local_to_container(t *testing.T) {
 	}
 }
 
+func TestDi_parent_provider_failure(t *testing.T) {
+	t.Run("error from parent factory propagates to child", func(t *testing.T) {
+		parent := New().MustProvide(func() (string, error) {
+			return "", errors.New("boom")
+		})
+		di := NewWithParent(parent)
+		err := di.Invoke(func(s string) {
+			t.Fatal("should not reach here due to provider error")
+		})
+		if err == nil {
+			t.Fatal("expected error, but got nil")
+		}
+		if !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("expected error containing 'boom', but got: %s", err.Error())
+		}
+	})
+	t.Run("error from grandparent factory propagates to leaf", func(t *testing.T) {
+		grandparent := New().MustProvide(func() (int, error) {
+			return 0, errors.New("root cause")
+		})
+		di := NewWithParent(NewWithParent(grandparent))
+		err := di.Invoke(func(i int) {
+			t.Fatal("should not reach here due to provider error")
+		})
+		if err == nil || !strings.Contains(err.Error(), "root cause") {
+			t.Fatalf("expected error containing 'root cause', but got: %v", err)
+		}
+	})
+	t.Run("missing provider reported after walking the whole chain", func(t *testing.T) {
+		grandparent := New()
+		parent := NewWithParent(grandparent)
+		di := NewWithParent(parent).MustProvide(42)
+		err := di.Invoke(func(b bool) {
+			t.Fatal("should not reach here due to missing provider")
+		})
+		if !errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("expected ErrProviderNotFound, got %v", err)
+		}
+	})
+	t.Run("failed parent resolution does not poison the parent", func(t *testing.T) {
+		attempts := 0
+		parent := New().MustProvide(func() (string, error) {
+			attempts++
+			if attempts == 1 {
+				return "", errors.New("transient")
+			}
+			return "recovered", nil
+		})
+		di := NewWithParent(parent)
+		if err := di.Invoke(func(string) {}); err == nil {
+			t.Fatal("expected error on first invoke")
+		}
+		if err := di.Invoke(func(s string) {
+			if s != "recovered" {
+				t.Fatalf("expected 'recovered', but got %q", s)
+			}
+		}); err != nil {
+			t.Fatalf("parent must stay usable after a failed resolution: %v", err)
+		}
+	})
+}
+
 func TestDi_provide_function_nil(t *testing.T) {
 	di := New()
 	t.Run("provide nil", func(t *testing.T) {
