@@ -9,7 +9,7 @@ import (
 	"reflect"
 )
 
-var errTp = reflect.TypeOf((*error)(nil)).Elem()
+var errTp = reflect.TypeFor[error]()
 
 type providerType uint8
 
@@ -19,11 +19,10 @@ const (
 )
 
 type provider struct {
-	providerType   providerType
-	value          reflect.Value
-	function       any
-	parameterIndex int
-	providers      providers
+	providerType providerType
+	value        reflect.Value
+	function     any
+	providers    providers
 }
 
 type providers map[reflect.Type]*provider
@@ -38,44 +37,52 @@ func (ps providers) getProvider(tp reflect.Type) (*provider, bool) {
 	return p, ok
 }
 
-func (ps providers) addFunction(function any, parameterType reflect.Type, parameterIndex int) error {
-	return ps.addProvider(parameterType, newFunctionProvider(function, parameterIndex, ps))
+func (ps providers) addFunction(function any, parameterType reflect.Type) error {
+	return ps.addProvider(parameterType, newFunctionProvider(function, ps))
 }
 
-func (ps providers) addValue(value reflect.Value) error {
-	return ps.addProvider(value.Type(), newValueProvider(value))
+// addValue registers value under tp. tp normally equals value.Type(), but
+// ProvideAs registers a concrete value under an interface type.
+func (ps providers) addValue(tp reflect.Type, value reflect.Value) error {
+	return ps.addProvider(tp, newValueProvider(value))
+}
+
+// remove deletes the provider registered for tp. It returns
+// ErrProviderNotFound if ps has no provider for tp.
+func (ps providers) remove(tp reflect.Type) error {
+	if !ps.contains(tp) {
+		return fmt.Errorf("%w for type '%s'", ErrProviderNotFound, tp)
+	}
+	delete(ps, tp)
+	return nil
 }
 
 func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
 	if ps.contains(tp) {
-		return fmt.Errorf("provider for type '%s' already exists", tp)
+		return fmt.Errorf("%w for type '%s'", ErrDuplicateProvider, tp)
 	}
 	ps[tp] = prov
 	return nil
 }
 
-func (ps providers) setFunctionProvidersValues(values []reflect.Value) bool {
-	result := false
+// setFunctionProvidersValues caches each result value in the provider of the
+// same type. Matching by type is sound because ps holds at most one provider
+// per type (addProvider rejects duplicates), so a value of type T can only
+// belong to the provider registered for T. Every non-error output of a
+// registered function provider is itself registered in ps, so at least one
+// value always matches.
+func (ps providers) setFunctionProvidersValues(values []reflect.Value) {
 	for i := 0; i < len(values); i++ {
 		if pr, ok := ps.getProvider(values[i].Type()); ok {
 			if pr.providerType == functionProviderType {
-				result = true
 				pr.value = values[i]
 			}
 		}
 	}
-	return result
 }
 
 func (ps providers) Len() int {
 	return len(ps)
-}
-
-func newProviders() providers {
-	// initial value of the number of providers,
-	// there is no point in creating a list of providers without the providers themselves
-	const initialValue = 1
-	return make(providers, initialValue)
 }
 
 func (p *provider) provide(di *Di) (reflect.Value, error) {
@@ -92,10 +99,8 @@ func (p *provider) provide(di *Di) (reflect.Value, error) {
 			return reflect.Value{}, err
 		}
 
-		// set function result values to providers to prevent the function from being called again
-		if !p.providers.setFunctionProvidersValues(values) {
-			return reflect.Value{}, fmt.Errorf("values of function '%s' did not set", p.function)
-		}
+		// cache function results so the function is not invoked again
+		p.providers.setFunctionProvidersValues(values)
 
 		return p.value, nil
 	default:
@@ -103,12 +108,11 @@ func (p *provider) provide(di *Di) (reflect.Value, error) {
 	}
 }
 
-func newFunctionProvider(function any, parameterIndex int, providers providers) *provider {
+func newFunctionProvider(function any, providers providers) *provider {
 	return &provider{
-		providerType:   functionProviderType,
-		function:       function,
-		parameterIndex: parameterIndex,
-		providers:      providers,
+		providerType: functionProviderType,
+		function:     function,
+		providers:    providers,
 	}
 }
 
@@ -124,14 +128,63 @@ func isError(tp reflect.Type) bool {
 }
 
 func functionCall(fnc reflect.Value, args []reflect.Value) ([]reflect.Value, error) {
-	results := fnc.Call(args)
-	for _, r := range results {
-		if isError(r.Type()) {
-			if err, ok := r.Interface().(error); ok {
-				// if an error occurs when calling a function, we are not interested in other results
-				return nil, err
-			}
-		}
+	var results []reflect.Value
+	if fnc.Type().IsVariadic() {
+		// CallSlice assigns the last argument directly to the variadic slice
+		// parameter. Call would instead treat trailing arguments as individual
+		// elements and reject the slice with a type mismatch.
+		results = fnc.CallSlice(args)
+	} else {
+		results = fnc.Call(args)
+	}
+	if err := extractCallError(results); err != nil {
+		// if an error occurs when calling a function, we are not interested in other results
+		return nil, err
 	}
 	return results, nil
+}
+
+// extractCallError returns the error result of a function call, following the
+// Go convention that the error, if any, is the last return value. Earlier
+// results are ignored even if their type implements error. A nil result —
+// including a typed nil such as (*myErr)(nil) — is not an error.
+func extractCallError(results []reflect.Value) error {
+	if len(results) == 0 {
+		return nil
+	}
+	last := results[len(results)-1]
+	if !isError(last.Type()) || isNilValue(last) {
+		return nil
+	}
+	err, ok := last.Interface().(error)
+	if !ok {
+		return nil
+	}
+	return err
+}
+
+// isNilValue reports whether v is nil, unwrapping one level of interface so
+// that a typed nil stored in an error interface is detected as well.
+func isNilValue(v reflect.Value) bool {
+	if !isNilable(v) {
+		return false
+	}
+	if v.IsNil() {
+		return true
+	}
+	if v.Kind() == reflect.Interface {
+		elem := v.Elem()
+		return elem.IsValid() && isNilable(elem) && elem.IsNil()
+	}
+	return false
+}
+
+func isNilable(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map,
+		reflect.Pointer, reflect.Slice, reflect.UnsafePointer:
+		return true
+	default:
+		return false
+	}
 }

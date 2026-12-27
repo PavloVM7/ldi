@@ -1,3 +1,6 @@
 .idea/
 .env
 .local/
+.pi
+.agents
+target/
