@@ -930,6 +930,89 @@ func TestDi_Invoke_reflect_value(t *testing.T) {
 	}
 }
 
+func TestDi_Invoke_variadic(t *testing.T) {
+	t.Run("no provider yields zero variadic args", func(t *testing.T) {
+		di := New()
+		var got []string
+		called := false
+		err := di.Invoke(func(ss ...string) {
+			called = true
+			got = ss
+		})
+		if err != nil {
+			t.Fatalf("variadic invoke with no provider must succeed: %v", err)
+		}
+		if !called {
+			t.Fatal("variadic function was not called")
+		}
+		if len(got) != 0 {
+			t.Fatalf("expected zero variadic args, got %v", got)
+		}
+	})
+
+	t.Run("registered slice is injected", func(t *testing.T) {
+		di := New().MustProvide([]string{"a", "b"})
+		var got []string
+		err := di.Invoke(func(ss ...string) {
+			got = ss
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []string{"a", "b"}) {
+			t.Fatalf("expected [a b], got %v", got)
+		}
+	})
+
+	t.Run("fixed and variadic parameters", func(t *testing.T) {
+		di := New().MustProvide(7).MustProvide([]string{"x", "y"})
+		var (
+			gotN  int
+			gotSS []string
+		)
+		err := di.Invoke(func(n int, ss ...string) {
+			gotN = n
+			gotSS = ss
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotN != 7 {
+			t.Fatalf("expected n=7, got %d", gotN)
+		}
+		if !slices.Equal(gotSS, []string{"x", "y"}) {
+			t.Fatalf("expected [x y], got %v", gotSS)
+		}
+	})
+
+	t.Run("variadic parameters of a function provider", func(t *testing.T) {
+		di := New().MustProvide(func(ss ...string) int {
+			return len(ss)
+		})
+		got, err := Get[int](di)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != 0 {
+			t.Fatalf("expected 0 variadic args, got len %d", got)
+		}
+	})
+
+	t.Run("resolution error for a variadic provider propagates", func(t *testing.T) {
+		// Only a missing provider is tolerated for a variadic parameter; a real
+		// failure while resolving its slice provider must surface.
+		di := New().MustProvide(func() ([]string, error) {
+			return nil, errors.New("boom")
+		})
+		err := di.Invoke(func(ss ...string) {
+			t.Fatal("should not reach here due to provider error")
+		})
+		if err == nil || !strings.Contains(err.Error(), "boom") {
+			t.Fatalf("expected the provider error to propagate, got %v", err)
+		}
+	})
+}
+
 func TestDi_MustInvoke_panics_with_context(t *testing.T) {
 	defer func() {
 		r := recover()

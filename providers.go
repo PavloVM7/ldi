@@ -128,7 +128,15 @@ func isError(tp reflect.Type) bool {
 }
 
 func functionCall(fnc reflect.Value, args []reflect.Value) ([]reflect.Value, error) {
-	results := fnc.Call(args)
+	var results []reflect.Value
+	if fnc.Type().IsVariadic() {
+		// CallSlice assigns the last argument directly to the variadic slice
+		// parameter. Call would instead treat trailing arguments as individual
+		// elements and reject the slice with a type mismatch.
+		results = fnc.CallSlice(args)
+	} else {
+		results = fnc.Call(args)
+	}
 	if err := extractCallError(results); err != nil {
 		// if an error occurs when calling a function, we are not interested in other results
 		return nil, err

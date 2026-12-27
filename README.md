@@ -112,6 +112,9 @@ to `Invoke`) are plain errors without a sentinel.
   parameter types surface at `Invoke`/`Get` time, not at compile time. The
   package-level generics (`ProvideAs`, `Get`, `Has`, `Remove`) recover part
   of that type safety.
+- **Variadic parameters.** An `Invoke` function may end in `...T`: it
+  receives the registered `[]T` provider when one is present, otherwise it
+  runs with zero variadic arguments instead of failing.
 
 ## Memory Management
 

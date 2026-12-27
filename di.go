@@ -80,9 +80,11 @@ func (d *Di) MustInvoke(functions ...any) *Di {
 }
 
 // Invoke calls the provided functions. Each function is either a func
-// value or a reflect.Value wrapping a func. A provider may call Invoke
-// re-entrantly while it is being resolved; resolution state is shared, so
-// circular dependencies are still detected.
+// value or a reflect.Value wrapping a func. A variadic parameter receives
+// the registered slice of its element type when one is present, otherwise
+// the function is called with zero variadic arguments. A provider may call
+// Invoke re-entrantly while it is being resolved; resolution state is
+// shared, so circular dependencies are still detected.
 func (d *Di) Invoke(functions ...any) error {
 	for _, function := range functions {
 		_, err := d.innerInvoke(function)
@@ -256,13 +258,30 @@ func (d *Di) innerInvoke(function any) ([]reflect.Value, error) {
 
 	parameterValues := make([]reflect.Value, 0, functionType.NumIn())
 	for i := 0; i < functionType.NumIn(); i++ {
-		paramValue, err := d.provideParameter(d, functionType.In(i), i)
+		paramValue, err := d.invokeParameter(functionType, i)
 		if err != nil {
-			return nil, fmt.Errorf("function '%s': %w", functionType, err)
+			return nil, err
 		}
 		parameterValues = append(parameterValues, paramValue)
 	}
 	return functionCall(funcValue, parameterValues)
+}
+
+// invokeParameter resolves the i-th parameter of functionType. A missing
+// provider for a variadic parameter's slice type is not an error: Go allows
+// calling the function with zero variadic arguments, so such a parameter
+// resolves to a zero slice instead.
+func (d *Di) invokeParameter(functionType reflect.Type, i int) (reflect.Value, error) {
+	paramType := functionType.In(i)
+	paramValue, err := d.provideParameter(d, paramType, i)
+	if err == nil {
+		return paramValue, nil
+	}
+	optional := functionType.IsVariadic() && i == functionType.NumIn()-1 && errors.Is(err, ErrProviderNotFound)
+	if !optional {
+		return reflect.Value{}, fmt.Errorf("function '%s': %w", functionType, err)
+	}
+	return reflect.Zero(paramType), nil
 }
 
 func (d *Di) provideParameter(di *Di, parameterType reflect.Type, parameterIndex int) (reflect.Value, error) {
