@@ -18,7 +18,17 @@
 // compile time. The package-level generics (ProvideAs, Get, Has, Remove)
 // recover part of that safety by tying resolution to static types.
 //
-// A Di is not safe for concurrent use.
+// A Di may have a parent container. Resolution walks the parent chain, so a
+// container finds its own providers first and only then those of its
+// ancestors. Clear and Remove affect only the container itself, never its
+// ancestors.
+//
+// Failures are reported as errors wrapping the sentinels ErrCircularDependency,
+// ErrProviderNotFound and ErrDuplicateProvider; use errors.Is to branch on
+// them programmatically.
+//
+// A Di is not safe for concurrent use: resolution lazily evaluates function
+// providers and mutates their cached state.
 package ldi
 
 import (
