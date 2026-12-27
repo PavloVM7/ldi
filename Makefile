@@ -16,7 +16,7 @@ check: lint test
 
 .PHONY: verify
 verify:
-	go fmt ./...
+	gofmt -s -w .
 	go vet ./...
 	make test
 	make lint
