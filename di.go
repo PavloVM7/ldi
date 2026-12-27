@@ -128,12 +128,8 @@ func ProvideAs[I any](di *Di, value I) error {
 	if !v.IsValid() {
 		return fmt.Errorf("can't provide nil value for interface '%s'", tp)
 	}
-	ok, err := di.canAddProvider(tp)
-	if err != nil {
+	if err := rejectErrorType(tp); err != nil {
 		return err
-	}
-	if !ok {
-		return fmt.Errorf("couldn't provide value of type '%s'", tp)
 	}
 	return di.providers.addValue(tp, v)
 }
@@ -196,23 +192,22 @@ func Remove[T any](di *Di) error {
 	return di.providers.remove(reflect.TypeFor[T]())
 }
 
-//revive:disable:cognitive-complexity
 func (d *Di) provideFunction(function any) error {
 	funcType := reflect.TypeOf(function)
 	added := make([]reflect.Type, 0, funcType.NumOut())
 	for i := 0; i < funcType.NumOut(); i++ {
 		out := funcType.Out(i)
-		registered, err := d.provideFunctionValue(function, out)
-		if err != nil {
+		if isError(out) {
+			// Error outputs are the failure channel of a function, never a
+			// registered service.
+			continue
+		}
+		if err := d.providers.addFunction(function, out); err != nil {
 			// A rejected function must not leave partial registrations behind.
-			for _, tp := range added {
-				delete(d.providers, tp)
-			}
+			d.rollbackRegistrations(added)
 			return fmt.Errorf("failed to add function '%s' as provider: %w", funcType, err)
 		}
-		if registered {
-			added = append(added, out)
-		}
+		added = append(added, out)
 	}
 	if len(added) == 0 {
 		return fmt.Errorf("function '%s' must return at least one non-error value", funcType)
@@ -220,25 +215,18 @@ func (d *Di) provideFunction(function any) error {
 	return nil
 }
 
-func (d *Di) provideFunctionValue(function any, parameterType reflect.Type) (bool, error) {
-	ok, err := d.canAddProvider(parameterType)
-	if err != nil {
-		return false, err
+// rollbackRegistrations deletes the given types from the container, undoing
+// the partial registration of a function that Provide rejected.
+func (d *Di) rollbackRegistrations(types []reflect.Type) {
+	for _, tp := range types {
+		delete(d.providers, tp)
 	}
-	if !ok {
-		return false, nil
-	}
-	return true, d.providers.addFunction(function, parameterType)
 }
 
 func (d *Di) provideValue(value reflect.Value) error {
 	valueType := value.Type()
-	ok, err := d.canAddProvider(valueType)
-	if err != nil {
+	if err := rejectErrorType(valueType); err != nil {
 		return err
-	}
-	if !ok {
-		return fmt.Errorf("couldn't provide value of type '%s'", valueType)
 	}
 	return d.providers.addValue(valueType, value)
 }
@@ -305,12 +293,13 @@ func (d *Di) clearProvidersResolving() {
 	d.resolving = make(map[reflect.Type]struct{})
 }
 
-func (d *Di) canAddProvider(tp reflect.Type) (bool, error) {
+// rejectErrorType returns an error if tp implements error: error types are
+// the failure channel of function providers and are never registered as
+// services. Duplicate registration is rejected in one place,
+// providers.addProvider, so no other check is needed before adding.
+func rejectErrorType(tp reflect.Type) error {
 	if isError(tp) {
-		return false, nil
+		return fmt.Errorf("couldn't provide value of type '%s'", tp)
 	}
-	if ok := d.providers.contains(tp); ok {
-		return false, fmt.Errorf("%w for type '%s'", ErrDuplicateProvider, tp)
-	}
-	return true, nil
+	return nil
 }
