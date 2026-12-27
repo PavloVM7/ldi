@@ -6,7 +6,6 @@ package ldi
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -447,21 +446,21 @@ func TestDi_function_many_results(t *testing.T) {
 	}
 }
 
-func TestDi_no_providers(t *testing.T) {
+// TestDi_Provide_is_local_to_container verifies that registering providers
+// on a child container does not add them to its parent.
+func TestDi_Provide_is_local_to_container(t *testing.T) {
 	parent := New()
 	di := NewWithParent(parent).MustProvide(GetITest).MustProvide("some string")
-	err := di.Invoke(func(iTest ITest) error {
+	err := di.Invoke(func(iTest ITest) {
 		if iTest == nil {
-			return fmt.Errorf("expected non nil, but got nil")
+			t.Fatal("expected non-nil ITest")
 		}
-		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pln := di.parent.providers.Len()
-	if pln != 0 {
-		t.Fatalf("expected 0 parent providers, but got %d", pln)
+	if parentLen := parent.Len(); parentLen != 0 {
+		t.Fatalf("expected 0 parent providers, but got %d", parentLen)
 	}
 }
 
