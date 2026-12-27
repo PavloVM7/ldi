@@ -155,7 +155,7 @@ func TestDi_Provide(t *testing.T) {
 		t.Fatal(err)
 	}
 	if di.providers.Len() != 2 {
-		t.Fatalf("expected 1 provider, but got %d", di.providers.Len())
+		t.Fatalf("expected 2 providers, but got %d", di.providers.Len())
 	}
 }
 func TestDi_Provide_value_int_duplicate(t *testing.T) {
