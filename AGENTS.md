@@ -30,8 +30,9 @@ You are a Senior Go Engineer.
 
 - `di.go` — container, public API, package godoc (the godoc is the source of truth for semantics).
 - `providers.go` — provider registry, function invocation, error extraction.
-- `di_test.go`, `memory_leak_test.go`, `example_test.go` — internal tests (`package ldi`);
-  `bench_test.go` — external tests (`package ldi_test`).
+- `di_test.go` (container lifecycle, error contract, shared fixtures), `provide_test.go`
+  (registration), `resolve_test.go` (resolution), `memory_leak_test.go`, `example_test.go`
+  — internal tests (`package ldi`); `bench_test.go` — external tests (`package ldi_test`).
 - `README.md` — user-facing docs; `review.md` — working code-review notes driving recent commits.
 - `Makefile`, `revive.toml`, `.github/workflows/go.yml` — quality gates.
 
@@ -76,8 +77,6 @@ When code changes are made, you MUST run the relevant commands when available:
 - `make test`          # go test ./... -v -cover (default merge gate)
 - `make lint`          # revive linter (config: revive.toml, excludes test files)
 - `go vet ./...`
-- `make check`         # lint + test (what CI runs)
-- `make verify`        # full gate: fmt, vet, test, lint, staticcheck, govulncheck
 - `staticcheck ./...` 
 - `govulncheck ./...`
 
