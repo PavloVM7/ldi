@@ -42,7 +42,7 @@ func (ps providers) addValue(tp reflect.Type, value reflect.Value) error {
 // remove deletes the provider registered for tp. It returns
 // ErrProviderNotFound if ps has no provider for tp.
 func (ps providers) remove(tp reflect.Type) error {
-	if !ps.contains(tp) {
+	if _, ok := ps[tp]; !ok {
 		return fmt.Errorf("%w for type '%s'", ErrProviderNotFound, tp)
 	}
 	delete(ps, tp)
@@ -50,7 +50,7 @@ func (ps providers) remove(tp reflect.Type) error {
 }
 
 func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
-	if ps.contains(tp) {
+	if _, exists := ps[tp]; exists {
 		return fmt.Errorf("%w for type '%s'", ErrDuplicateProvider, tp)
 	}
 	ps[tp] = prov
