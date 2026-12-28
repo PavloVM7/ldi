@@ -11,18 +11,10 @@ import (
 
 var errTp = reflect.TypeFor[error]()
 
-type providerType uint8
-
-const (
-	valueProviderType providerType = iota
-	functionProviderType
-)
-
 type provider struct {
-	providerType providerType
-	value        reflect.Value
-	function     any
-	providers    providers
+	value     reflect.Value
+	function  any
+	providers providers
 }
 
 type providers map[reflect.Type]*provider
@@ -65,18 +57,17 @@ func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
 	return nil
 }
 
-// setFunctionProvidersValues caches each result value in the provider of the
-// same type. Matching by type is sound because ps holds at most one provider
-// per type (addProvider rejects duplicates), so a value of type T can only
-// belong to the provider registered for T. Every non-error output of a
-// registered function provider is itself registered in ps, so at least one
-// value always matches.
+// setFunctionProvidersValues caches each result value in the function
+// provider of the same type. Matching by type is sound because ps holds at
+// most one provider per type (addProvider rejects duplicates), so a value of
+// type T can only belong to the provider registered for T. Every non-error
+// output of a registered function provider is itself registered in ps, so at
+// least one value always matches. Value providers are skipped: their value
+// never changes after registration.
 func (ps providers) setFunctionProvidersValues(values []reflect.Value) {
 	for i := 0; i < len(values); i++ {
-		if pr, ok := ps.getProvider(values[i].Type()); ok {
-			if pr.providerType == functionProviderType {
-				pr.value = values[i]
-			}
+		if pr, ok := ps.getProvider(values[i].Type()); ok && !pr.isValueProvider() {
+			pr.value = values[i]
 		}
 	}
 }
@@ -86,40 +77,41 @@ func (ps providers) Len() int {
 }
 
 func (p *provider) provide(di *Di) (reflect.Value, error) {
-	switch p.providerType {
-	case valueProviderType:
+	if p.isValueProvider() {
 		return p.value, nil
-	case functionProviderType:
-		if p.value.IsValid() {
-			return p.value, nil
-		}
-
-		values, err := di.innerInvoke(p.function)
-		if err != nil {
-			return reflect.Value{}, err
-		}
-
-		// cache function results so the function is not invoked again
-		p.providers.setFunctionProvidersValues(values)
-
-		return p.value, nil
-	default:
-		return reflect.Value{}, fmt.Errorf("unknown provider type: %d", p.providerType)
 	}
+	if p.value.IsValid() {
+		return p.value, nil
+	}
+
+	values, err := di.innerInvoke(p.function)
+	if err != nil {
+		return reflect.Value{}, err
+	}
+
+	// cache function results so the function is not invoked again
+	p.providers.setFunctionProvidersValues(values)
+
+	return p.value, nil
+}
+
+// isValueProvider reports whether p holds a value registered directly rather
+// than a function to be invoked lazily. A function provider's value is the
+// invalid zero value until its function has run and its results are cached.
+func (p *provider) isValueProvider() bool {
+	return p.function == nil
 }
 
 func newFunctionProvider(function any, providers providers) *provider {
 	return &provider{
-		providerType: functionProviderType,
-		function:     function,
-		providers:    providers,
+		function:  function,
+		providers: providers,
 	}
 }
 
 func newValueProvider(value reflect.Value) *provider {
 	return &provider{
-		providerType: valueProviderType,
-		value:        value,
+		value: value,
 	}
 }
 
