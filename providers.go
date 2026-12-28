@@ -19,16 +19,6 @@ type provider struct {
 
 type providers map[reflect.Type]*provider
 
-func (ps providers) contains(tp reflect.Type) bool {
-	_, ok := ps[tp]
-	return ok
-}
-
-func (ps providers) getProvider(tp reflect.Type) (*provider, bool) {
-	p, ok := ps[tp]
-	return p, ok
-}
-
 func (ps providers) addFunction(function any, parameterType reflect.Type) error {
 	return ps.addProvider(parameterType, newFunctionProvider(function, ps))
 }
@@ -66,7 +56,7 @@ func (ps providers) addProvider(tp reflect.Type, prov *provider) error {
 // never changes after registration.
 func (ps providers) setFunctionProvidersValues(values []reflect.Value) {
 	for i := 0; i < len(values); i++ {
-		if pr, ok := ps.getProvider(values[i].Type()); ok && !pr.isValueProvider() {
+		if pr, ok := ps[values[i].Type()]; ok && !pr.isValueProvider() {
 			pr.value = values[i]
 		}
 	}

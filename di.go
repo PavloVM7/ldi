@@ -208,13 +208,8 @@ func Has[T any](di *Di) bool {
 	if di == nil {
 		return false
 	}
-	tp := reflect.TypeFor[T]()
-	for c := di; c != nil; c = c.parent {
-		if c.providers.contains(tp) {
-			return true
-		}
-	}
-	return false
+	_, owner := di.lookup(reflect.TypeFor[T]())
+	return owner != nil
 }
 
 // Remove deletes the provider registered for type T from di itself;
@@ -308,28 +303,36 @@ func (d *Di) invokeParameter(functionType reflect.Type, i int) (reflect.Value, e
 }
 
 func (d *Di) provideParameter(di *Di, parameterType reflect.Type) (reflect.Value, error) {
-	if _, resolving := d.resolving[parameterType]; resolving {
-		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrCircularDependency, parameterType)
-	}
-
-	prov, ok := d.providers.getProvider(parameterType)
-	if !ok {
-		if d.parent != nil {
-			return d.parent.provideParameter(di, parameterType)
-		}
+	prov, owner := d.lookup(parameterType)
+	if prov == nil {
 		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrProviderNotFound, parameterType)
+	}
+	if _, resolving := owner.resolving[parameterType]; resolving {
+		return reflect.Value{}, fmt.Errorf("%w for type '%s'", ErrCircularDependency, parameterType)
 	}
 
 	// Lazily initialize the tracking map for a zero-value Di; this is its only
 	// write site.
-	if d.resolving == nil {
-		d.resolving = make(map[reflect.Type]struct{})
+	if owner.resolving == nil {
+		owner.resolving = make(map[reflect.Type]struct{})
 	}
-	d.resolving[parameterType] = struct{}{}
+	owner.resolving[parameterType] = struct{}{}
 	// Clean up resolution tracking even if prov.provide panics.
-	defer delete(d.resolving, parameterType)
+	defer delete(owner.resolving, parameterType)
 
 	return prov.provide(di)
+}
+
+// lookup finds the provider for parameterType in d or its ancestors,
+// returning it together with the container that owns it. Resolution walks
+// the chain, so d's own provider wins over an ancestor's.
+func (d *Di) lookup(parameterType reflect.Type) (*provider, *Di) {
+	for c := d; c != nil; c = c.parent {
+		if p, ok := c.providers[parameterType]; ok {
+			return p, c
+		}
+	}
+	return nil, nil
 }
 
 // Len returns the number of providers registered in di itself, excluding
@@ -363,5 +366,5 @@ func rejectErrorType(tp reflect.Type) error {
 //revive:disable:line-length-limit
 
 // mutate4go-manifest-begin
-// {"version":1,"tested_at":"2026-12-28T15:05:12+02:00","module_hash":"39a2dfd21d1745c5053d9c705da228e179f1a455d50de07afdb1d35490db6dc9","functions":[{"id":"func/New","name":"New","line":54,"end_line":56,"hash":"9c1dffa74917df68c6ec97e5d34a69e9c7eff580cebd23a98124bdaaad4096ce"},{"id":"func/NewWithParent","name":"NewWithParent","line":59,"end_line":65,"hash":"40e33c3ac671b091636649d1f6dfc9d0a802ca33a5ded159eba7b25e87428d71"},{"id":"func/Di.initProviders","name":"Di.initProviders","line":80,"end_line":84,"hash":"6796443bf8bb0071e1bfba34f3ddc727b5ded0f740e7e8b75c10ade9b7d96417"},{"id":"func/Di.MustInvoke","name":"Di.MustInvoke","line":88,"end_line":93,"hash":"c0cf60c80cd2b52f5f0e98ac934799442c53fe83bdc133958075394814e30dcc"},{"id":"func/Di.Invoke","name":"Di.Invoke","line":102,"end_line":110,"hash":"2e583a9b4bebaec0d17d1c9865d30c4fc8497e33ab697bcdaf3031d85fd37d93"},{"id":"func/Di.MustProvide","name":"Di.MustProvide","line":114,"end_line":119,"hash":"a85224c45768576688e75a3df0f76cd5ede6ebc3440e9defebb1252d2bcca24e"},{"id":"func/Di.Provide","name":"Di.Provide","line":128,"end_line":147,"hash":"3cb9b7696acb9de1982a91d4f8193441b8b0b8647becd99f799ec04e3af09093"},{"id":"func/ProvideAs","name":"ProvideAs","line":153,"end_line":170,"hash":"b4499befa4e098ff017faeea9b205f5e300aec000edc88094649322b3ec1e569"},{"id":"func/MustProvideAs","name":"MustProvideAs","line":174,"end_line":179,"hash":"a5f8de0ee74a28c3d6a7798d734070aaf2f514a2a4ea9196a63e328ba318de42"},{"id":"func/Get","name":"Get","line":184,"end_line":203,"hash":"707126c9819811cbcf01f342c7bba92f730e9e11f67632cde0126f4008a4b89c"},{"id":"func/Has","name":"Has","line":207,"end_line":218,"hash":"7ce2cb48c0e6e06943072ef414243fa60c96247e063bf04d905711e9ae0ccb28"},{"id":"func/Remove","name":"Remove","line":223,"end_line":228,"hash":"7cce912ffc35a6a4e06023328c4c2af6ad24f42bf422d3fd760d24be1c1ee681"},{"id":"func/Di.provideFunction","name":"Di.provideFunction","line":230,"end_line":251,"hash":"eba8c32b88a325e4deba72fd9c8f002cfff75aa6ae7667ee0301940f44cfe633"},{"id":"func/Di.rollbackRegistrations","name":"Di.rollbackRegistrations","line":255,"end_line":259,"hash":"dd7865376a40392cf0d2a62133ebba4503aaf4350ee9cbe5a8254a1435d0d4b6"},{"id":"func/Di.provideValue","name":"Di.provideValue","line":261,"end_line":267,"hash":"4b7859777baba63ef7812f4db4f872713ff395502a62b41c880583203097f504"},{"id":"func/Di.innerInvoke","name":"Di.innerInvoke","line":269,"end_line":291,"hash":"faf7368ed90c4d64aa4a5713d82c13af42b49a3040d890a1e9b1bd4120ee144e"},{"id":"func/Di.invokeParameter","name":"Di.invokeParameter","line":297,"end_line":308,"hash":"dec89d2eb88e414011fcfa9fe2c4d13cb9f6e26650406a4e658e860091ee96dd"},{"id":"func/Di.provideParameter","name":"Di.provideParameter","line":310,"end_line":333,"hash":"00f900e7b0e6c1b9f01c5c321ecda7023e42594d95e284fb08a4753b5ff5a57b"},{"id":"func/Di.Len","name":"Di.Len","line":339,"end_line":341,"hash":"8ba1ee34263d6465469cfb6b6e0cb376ef97d9f6bf84a6c2747295a9d2e51c9b"},{"id":"func/Di.Clear","name":"Di.Clear","line":345,"end_line":348,"hash":"8b300e6f22c512a5e6d1930425cbdae4ec0a6f5b519b4e16bb157663513e224c"},{"id":"func/rejectErrorType","name":"rejectErrorType","line":354,"end_line":359,"hash":"b75d581a88c5224d5729ff5fc67aa0b3e7adaaf9412e298bc994783fd2ff2e6e"}]}
+// {"version":1,"tested_at":"2026-12-28T15:34:36+02:00","module_hash":"e2cdc8b22be05de26c6f4da86a0c5704ea28a0bd31e1771993ef637cab5f86a7","functions":[{"id":"func/New","name":"New","line":54,"end_line":56,"hash":"9c1dffa74917df68c6ec97e5d34a69e9c7eff580cebd23a98124bdaaad4096ce"},{"id":"func/NewWithParent","name":"NewWithParent","line":59,"end_line":65,"hash":"40e33c3ac671b091636649d1f6dfc9d0a802ca33a5ded159eba7b25e87428d71"},{"id":"func/Di.initProviders","name":"Di.initProviders","line":80,"end_line":84,"hash":"6796443bf8bb0071e1bfba34f3ddc727b5ded0f740e7e8b75c10ade9b7d96417"},{"id":"func/Di.MustInvoke","name":"Di.MustInvoke","line":88,"end_line":93,"hash":"c0cf60c80cd2b52f5f0e98ac934799442c53fe83bdc133958075394814e30dcc"},{"id":"func/Di.Invoke","name":"Di.Invoke","line":102,"end_line":110,"hash":"2e583a9b4bebaec0d17d1c9865d30c4fc8497e33ab697bcdaf3031d85fd37d93"},{"id":"func/Di.MustProvide","name":"Di.MustProvide","line":114,"end_line":119,"hash":"a85224c45768576688e75a3df0f76cd5ede6ebc3440e9defebb1252d2bcca24e"},{"id":"func/Di.Provide","name":"Di.Provide","line":128,"end_line":147,"hash":"3cb9b7696acb9de1982a91d4f8193441b8b0b8647becd99f799ec04e3af09093"},{"id":"func/ProvideAs","name":"ProvideAs","line":153,"end_line":170,"hash":"b4499befa4e098ff017faeea9b205f5e300aec000edc88094649322b3ec1e569"},{"id":"func/MustProvideAs","name":"MustProvideAs","line":174,"end_line":179,"hash":"a5f8de0ee74a28c3d6a7798d734070aaf2f514a2a4ea9196a63e328ba318de42"},{"id":"func/Get","name":"Get","line":184,"end_line":203,"hash":"707126c9819811cbcf01f342c7bba92f730e9e11f67632cde0126f4008a4b89c"},{"id":"func/Has","name":"Has","line":207,"end_line":213,"hash":"12da46c34e1347fb451b25a51a47c2e40c1216183446c250cd381d61b597b1f5"},{"id":"func/Remove","name":"Remove","line":218,"end_line":223,"hash":"7cce912ffc35a6a4e06023328c4c2af6ad24f42bf422d3fd760d24be1c1ee681"},{"id":"func/Di.provideFunction","name":"Di.provideFunction","line":225,"end_line":246,"hash":"eba8c32b88a325e4deba72fd9c8f002cfff75aa6ae7667ee0301940f44cfe633"},{"id":"func/Di.rollbackRegistrations","name":"Di.rollbackRegistrations","line":250,"end_line":254,"hash":"dd7865376a40392cf0d2a62133ebba4503aaf4350ee9cbe5a8254a1435d0d4b6"},{"id":"func/Di.provideValue","name":"Di.provideValue","line":256,"end_line":262,"hash":"4b7859777baba63ef7812f4db4f872713ff395502a62b41c880583203097f504"},{"id":"func/Di.innerInvoke","name":"Di.innerInvoke","line":264,"end_line":286,"hash":"faf7368ed90c4d64aa4a5713d82c13af42b49a3040d890a1e9b1bd4120ee144e"},{"id":"func/Di.invokeParameter","name":"Di.invokeParameter","line":292,"end_line":303,"hash":"dec89d2eb88e414011fcfa9fe2c4d13cb9f6e26650406a4e658e860091ee96dd"},{"id":"func/Di.provideParameter","name":"Di.provideParameter","line":305,"end_line":324,"hash":"85426cb87f56f1fe70494ed0b1d2c4557b7bd218fefd76414a30faadc0dd4cb1"},{"id":"func/Di.lookup","name":"Di.lookup","line":329,"end_line":336,"hash":"0c108eb834576d9abbd7ba8a189ae717267e25b81e709ec330d67640c0ecfc85"},{"id":"func/Di.Len","name":"Di.Len","line":342,"end_line":344,"hash":"8ba1ee34263d6465469cfb6b6e0cb376ef97d9f6bf84a6c2747295a9d2e51c9b"},{"id":"func/Di.Clear","name":"Di.Clear","line":348,"end_line":351,"hash":"8b300e6f22c512a5e6d1930425cbdae4ec0a6f5b519b4e16bb157663513e224c"},{"id":"func/rejectErrorType","name":"rejectErrorType","line":357,"end_line":362,"hash":"b75d581a88c5224d5729ff5fc67aa0b3e7adaaf9412e298bc994783fd2ff2e6e"}]}
 // mutate4go-manifest-end
