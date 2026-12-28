@@ -138,7 +138,7 @@ func extractCallError(results []reflect.Value) error {
 	if !isError(last.Type()) || isNilValue(last) {
 		return nil
 	}
-	err, ok := last.Interface().(error)
+	err, ok := reflect.TypeAssert[error](last)
 	if !ok {
 		return nil
 	}
